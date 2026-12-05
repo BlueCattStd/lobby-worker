@@ -60,6 +60,14 @@ function anuncio(l, encerrado) {
 
 // Um único objeto por servidor: as interações são processadas em ordem.
 export class Lobbies extends DurableObject {
+  discord(method, caminho, body) {
+    return fetch((this.env.DISCORD_API ?? API) + caminho, {
+      method,
+      headers: { authorization: `Bot ${this.env.DISCORD_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }).catch(() => null);
+  }
+
   async tratar(i) {
     const db = this.ctx.storage;
     const user = i.member.user.id;
@@ -81,8 +89,22 @@ export class Lobbies extends DurableObject {
     }
 
     if (i.type === 3 && id === 'lfg:abrir') {
-      if (await aberto()) return { resposta: privado('Você já tem um lobby aberto. Encerre antes de criar outro.') };
+      if (await aberto()) {
+        const r = privado('Você já tem um lobby aberto. Encerre para criar outro.');
+        r.data.components = [linha(botao('lfg:cancelar', 'Encerrar meu lobby', 4))];
+        return { resposta: r };
+      }
       return { resposta: formulario() };
+    }
+
+    // Funciona mesmo que a mensagem do anúncio tenha sido apagada.
+    if (i.type === 3 && id === 'lfg:cancelar') {
+      const l = await db.get(`lobby:${await db.get(`dono:${user}`)}`);
+      if (l) {
+        await apagar(l);
+        if (l.msg) await this.discord('PATCH', `/channels/${l.canal}/messages/${l.msg}`, anuncio(l, 'encerrado'));
+      }
+      return { resposta: { type: 7, data: { content: 'Lobby encerrado. Clique no botão do painel para criar outro.', components: [] } } };
     }
 
     if (i.type === 5 && id === 'lfg:form') {
@@ -98,16 +120,15 @@ export class Lobbies extends DurableObject {
       if (!canal) return { resposta: privado('O canal de anúncios ainda não foi configurado. Avise um administrador.') };
       // Salva antes de publicar para impedir dois envios ao mesmo tempo.
       await db.put({ [`lobby:${l.id}`]: l, [`dono:${user}`]: l.id });
-      const r = await fetch(`${this.env.DISCORD_API ?? API}/channels/${canal}/messages`, {
-        method: 'POST',
-        headers: { authorization: `Bot ${this.env.DISCORD_TOKEN}`, 'content-type': 'application/json' },
-        body: JSON.stringify(anuncio(l)),
-      }).catch(() => null);
+      const r = await this.discord('POST', `/channels/${canal}/messages`, anuncio(l));
       if (!r?.ok) {
         console.error('publicar', r?.status, await r?.text());
         await apagar(l);
         return { resposta: privado('Não consegui publicar. Um administrador precisa conferir as permissões do bot no canal de anúncios.') };
       }
+      const { id: msg } = await r.json().catch(() => ({}));
+      const atual = await db.get(`lobby:${l.id}`);
+      if (atual) await db.put(`lobby:${l.id}`, { ...atual, canal, msg });
       return { resposta: privado(`Anúncio publicado em <#${canal}>.`) };
     }
 
