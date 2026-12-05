@@ -27,8 +27,18 @@ const GRUPOS = {
 const SEPARADOR_PERFIL = '1578805199269658816';
 
 export const painelCadastro = () => ({ type: 4, data: {
-  embeds: [{ color: 0xed8702, title: '📝 Cadastro da comunidade',
-    description: 'Clique no botão para preencher seu cadastro e receber seus cargos.\nJá se cadastrou? Use o mesmo botão para **atualizar**: o formulário abre com o que você já tem marcado.' }],
+  embeds: [{ color: 0xed8702, title: '📝 Complete seu cadastro e aproveite a comunidade',
+    description: [
+      'Leva menos de um minuto e já libera as vantagens:',
+      '',
+      '🎯 **Entre nos lobbies:** o bot confere seu elo para você pegar o código do grupo.',
+      '🔔 **Seja chamado para jogar:** você é marcado quando procurarem alguém do seu elo.',
+      '🤝 **Encontre sua galera:** os cargos mostram quem joga o mesmo que você.',
+      '',
+      'O cadastro é **necessário** para essas funções e ajuda a manter a comunidade organizada.',
+      '',
+      '🔄 Subiu de elo ou começou um jogo novo? Use o mesmo botão para **atualizar**. O formulário abre com o que você já marcou.',
+    ].join('\n') }],
   components: [{ type: 1, components: [{ type: 2, style: 1, custom_id: 'cad:abrir', label: 'Preencher ou atualizar cadastro' }] }],
 } });
 
