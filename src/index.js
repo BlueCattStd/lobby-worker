@@ -1,0 +1,163 @@
+import { DurableObject } from 'cloudflare:workers';
+
+const ELOS = {
+  ferro: ['Ferro', '🌑', '1578616549277966436'],
+  bronze: ['Bronze', '🥉', '1578616814710030377'],
+  prata: ['Prata', '🥈', '1578617085771120700'],
+  ouro: ['Ouro', '🥇', '1578617256882208879'],
+  platina: ['Platina', '💠', '1578617341451829298'],
+  diamante: ['Diamante', '💎', '1578618079582359562'],
+  ascendente: ['Ascendente', '❇️', '1578618240186449982'],
+  imortal: ['Imortal', '♦️', '1578824162347061308'],
+  radiante: ['Radiante', '🌟', '1578824449833177099'],
+};
+const CARGO_MULHER = '1578616229386522635';
+const DURACAO = 30 * 60 * 1000;
+const GERENCIAR_MENSAGENS = 1n << 13n;
+
+const privado = (content) => ({ type: 4, data: { content, flags: 64 } });
+const linha = (...components) => ({ type: 1, components });
+const botao = (custom_id, label, style) => ({ type: 2, custom_id, label, style });
+
+const painel = () => ({ type: 4, data: {
+  embeds: [{ color: 0xff4655, title: '🎮 Falta gente no lobby?', description: 'Clique no botão, responda o formulário e o anúncio é publicado aqui.' }],
+  components: [linha(botao('lfg:abrir', 'Preciso de pessoas para completar', 4))],
+} });
+
+function formulario() {
+  const campo = (label, component) => ({ type: 18, label, component });
+  const select = (custom_id, options, max = 1) => ({ type: 3, custom_id, options, min_values: 1, max_values: max });
+  return { type: 9, data: { custom_id: 'lfg:form', title: 'Completar lobby', components: [
+    campo('Quantas pessoas faltam?', select('vagas', [1, 2, 3, 4].map((n) => ({ label: String(n), value: String(n) })))),
+    campo('Quais elos você aceita?', select('elos',
+      Object.entries(ELOS).map(([value, [label, name]]) => ({ label, value, emoji: { name } })), 9)),
+    campo('Quem pode entrar?', select('publico', [
+      { label: 'Todo mundo', value: 'todos' }, { label: 'Só mulheres', value: 'mulheres' },
+    ])),
+    campo('Código do grupo', { type: 4, custom_id: 'codigo', style: 1, min_length: 4, max_length: 10, required: true }),
+  ] } };
+}
+
+function anuncio(l, encerrado) {
+  return {
+    embeds: [{
+      color: encerrado ? 0x747f8d : 0xff4655,
+      title: encerrado ? `🔒 Lobby ${encerrado}` : '🎯 Procurando gente para o lobby',
+      description: `<@${l.dono}> precisa de **${l.vagas}** pessoa(s)`,
+      fields: [
+        { name: 'Elos aceitos', value: l.elos.map((e) => `${ELOS[e][1]} ${ELOS[e][0]}`).join(' · ') },
+        { name: 'Quem pode entrar', value: l.publico === 'mulheres' ? 'Só mulheres' : 'Todo mundo', inline: true },
+        { name: 'Vagas', value: `${l.entraram.length}/${l.vagas}`, inline: true },
+        { name: 'Expira', value: `<t:${Math.floor(l.expira / 1000)}:R>`, inline: true },
+      ],
+    }],
+    components: encerrado ? [] : [linha(botao(`lfg:entrar:${l.id}`, 'Entrar', 3), botao(`lfg:fechar:${l.id}`, 'Encerrar', 2))],
+    allowed_mentions: { parse: [] },
+  };
+}
+
+// Um único objeto por servidor: as interações são processadas em ordem.
+export class Lobbies extends DurableObject {
+  async tratar(i) {
+    const db = this.ctx.storage;
+    const user = i.member.user.id;
+    const cargos = i.member.roles;
+    const id = i.data.custom_id;
+    const aberto = async () => {
+      const l = await db.get(`lobby:${await db.get(`dono:${user}`)}`);
+      return l && l.expira > Date.now();
+    };
+    const apagar = (l) => db.delete([`lobby:${l.id}`, `dono:${l.dono}`]);
+
+    if (i.type === 2 && i.data.name === 'painel') return { resposta: painel() };
+
+    if (i.type === 3 && id === 'lfg:abrir') {
+      if (await aberto()) return { resposta: privado('Você já tem um lobby aberto. Encerre antes de criar outro.') };
+      return { resposta: formulario() };
+    }
+
+    if (i.type === 5 && id === 'lfg:form') {
+      if (await aberto()) return { resposta: privado('Você já tem um lobby aberto.') };
+      const campos = Object.fromEntries(i.data.components.map(({ component: c }) => [c.custom_id, c.values ?? c.value]));
+      const publico = campos.publico[0];
+      if (publico === 'mulheres' && !cargos.includes(CARGO_MULHER))
+        return { resposta: privado('A opção "Só mulheres" é exclusiva para quem tem o cargo Mulher.') };
+      const codigo = campos.codigo.trim().toUpperCase();
+      if (!/^[A-Z0-9]{4,10}$/.test(codigo)) return { resposta: privado('Código inválido. Use só letras e números.') };
+      const l = { id: i.id, dono: user, publico, codigo, elos: campos.elos, vagas: Number(campos.vagas[0]), entraram: [], expira: Date.now() + DURACAO };
+      await db.put({ [`lobby:${l.id}`]: l, [`dono:${user}`]: l.id });
+      return { resposta: { type: 4, data: anuncio(l) } };
+    }
+
+    const [, acao, lobbyId] = id?.split(':') ?? [];
+    if (i.type === 3 && (acao === 'entrar' || acao === 'fechar')) {
+      const l = await db.get(`lobby:${lobbyId}`);
+      if (!l) return { resposta: privado('Esse lobby não está mais ativo.') };
+      if (l.expira <= Date.now()) {
+        if ((await db.get(`dono:${l.dono}`)) === l.id) await apagar(l);
+        else await db.delete(`lobby:${l.id}`);
+        return { resposta: { type: 7, data: anuncio(l, 'expirado') } };
+      }
+      if (acao === 'fechar') {
+        if (user !== l.dono && !(BigInt(i.member.permissions) & GERENCIAR_MENSAGENS))
+          return { resposta: privado('Só quem criou ou a moderação pode encerrar.') };
+        await apagar(l);
+        return { resposta: { type: 7, data: anuncio(l, 'encerrado') } };
+      }
+      if (user === l.dono) return { resposta: privado('Esse lobby é seu.') };
+      const codigo = `Código do grupo: \`${l.codigo}\``;
+      if (l.entraram.includes(user)) return { resposta: privado(codigo) };
+      if (l.publico === 'mulheres' && !cargos.includes(CARGO_MULHER)) return { resposta: privado('Esse lobby é só para mulheres.') };
+      if (!l.elos.some((e) => cargos.includes(ELOS[e][2])))
+        return { resposta: privado('Seu elo não está entre os aceitos. Confira seus cargos.') };
+      l.entraram.push(user);
+      const lotou = l.entraram.length >= l.vagas;
+      if (lotou) await apagar(l);
+      else await db.put(`lobby:${l.id}`, l);
+      return { resposta: { type: 7, data: anuncio(l, lotou ? 'completo' : undefined) }, extra: privado(codigo).data };
+    }
+    return { resposta: privado('Ação desconhecida.') };
+  }
+}
+
+const hex = (s) => Uint8Array.from(s.match(/../g) ?? [], (b) => parseInt(b, 16));
+
+async function assinaturaValida(req, corpo, chavePublica) {
+  const assinatura = req.headers.get('x-signature-ed25519');
+  const hora = req.headers.get('x-signature-timestamp');
+  if (!assinatura || !hora) return false;
+  const chave = await crypto.subtle.importKey('raw', hex(chavePublica), { name: 'Ed25519' }, false, ['verify']);
+  return crypto.subtle.verify('Ed25519', chave, hex(assinatura), new TextEncoder().encode(hora + corpo));
+}
+
+export default {
+  async fetch(req, env) {
+    // Abrir /registrar no navegador cria o comando /painel (repetir não duplica).
+    if (req.method === 'GET' && new URL(req.url).pathname === '/registrar') {
+      if (!env.DISCORD_TOKEN) return new Response('Falta o secret DISCORD_TOKEN no Cloudflare.', { status: 500 });
+      const r = await fetch(`https://discord.com/api/v10/applications/${env.APP_ID}/commands`, {
+        method: 'POST',
+        headers: { authorization: `Bot ${env.DISCORD_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'painel', description: 'Cria o painel de procura de lobby', default_member_permissions: '32', contexts: [0] }),
+      });
+      return new Response(r.ok ? 'Comando /painel registrado.' : `Erro ${r.status}: confira o token.`, { status: r.status });
+    }
+    if (req.method !== 'POST') return new Response('ok');
+    const corpo = await req.text();
+    if (!(await assinaturaValida(req, corpo, env.DISCORD_PUBLIC_KEY))) return new Response('assinatura inválida', { status: 401 });
+    const i = JSON.parse(corpo);
+    if (i.type === 1) return Response.json({ type: 1 });
+    if (!i.guild_id) return Response.json(privado('Use dentro do servidor.'));
+    const { resposta, extra } = await env.LOBBIES.get(env.LOBBIES.idFromName(i.guild_id)).tratar(i);
+    if (!extra) return Response.json(resposta);
+    // Atualiza o anúncio e depois envia o código só para quem clicou.
+    const api = env.DISCORD_API ?? 'https://discord.com/api/v10';
+    const enviar = async (url, body) => {
+      const r = await fetch(api + url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) console.error(url.split('/')[1], r.status, await r.text());
+    };
+    await enviar(`/interactions/${i.id}/${i.token}/callback`, resposta);
+    await enviar(`/webhooks/${i.application_id}/${i.token}`, extra);
+    return new Response(null, { status: 202 });
+  },
+};
