@@ -14,13 +14,15 @@ const ELOS = {
 const CARGO_MULHER = '1578616229386522635';
 const DURACAO = 30 * 60 * 1000;
 const GERENCIAR_MENSAGENS = 1n << 13n;
+const ADMINISTRADOR = 1n << 3n;
+const API = 'https://discord.com/api/v10';
 
 const privado = (content) => ({ type: 4, data: { content, flags: 64 } });
 const linha = (...components) => ({ type: 1, components });
 const botao = (custom_id, label, style) => ({ type: 2, custom_id, label, style });
 
 const painel = () => ({ type: 4, data: {
-  embeds: [{ color: 0xff4655, title: '🎮 Falta gente no lobby?', description: 'Clique no botão, responda o formulário e o anúncio é publicado aqui.' }],
+  embeds: [{ color: 0xff4655, title: '🎮 Falta gente no lobby?', description: 'Clique no botão, responda o formulário e o seu anúncio será publicado.' }],
   components: [linha(botao('lfg:abrir', 'Preciso de pessoas para completar', 4))],
 } });
 
@@ -71,6 +73,13 @@ export class Lobbies extends DurableObject {
 
     if (i.type === 2 && i.data.name === 'painel') return { resposta: painel() };
 
+    if (i.type === 2 && i.data.name === 'configurar') {
+      if (!(BigInt(i.member.permissions) & ADMINISTRADOR)) return { resposta: privado('Só administradores podem configurar.') };
+      const canal = i.data.options[0].value;
+      await db.put('canal', canal);
+      return { resposta: privado(`Os anúncios serão publicados em <#${canal}>.`) };
+    }
+
     if (i.type === 3 && id === 'lfg:abrir') {
       if (await aberto()) return { resposta: privado('Você já tem um lobby aberto. Encerre antes de criar outro.') };
       return { resposta: formulario() };
@@ -85,8 +94,21 @@ export class Lobbies extends DurableObject {
       const codigo = campos.codigo.trim().toUpperCase();
       if (!/^[A-Z0-9]{4,10}$/.test(codigo)) return { resposta: privado('Código inválido. Use só letras e números.') };
       const l = { id: i.id, dono: user, publico, codigo, elos: campos.elos, vagas: Number(campos.vagas[0]), entraram: [], expira: Date.now() + DURACAO };
+      const canal = await db.get('canal');
+      if (!canal) return { resposta: privado('O canal de anúncios ainda não foi configurado. Avise um administrador.') };
+      // Salva antes de publicar para impedir dois envios ao mesmo tempo.
       await db.put({ [`lobby:${l.id}`]: l, [`dono:${user}`]: l.id });
-      return { resposta: { type: 4, data: anuncio(l) } };
+      const r = await fetch(`${this.env.DISCORD_API ?? API}/channels/${canal}/messages`, {
+        method: 'POST',
+        headers: { authorization: `Bot ${this.env.DISCORD_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify(anuncio(l)),
+      }).catch(() => null);
+      if (!r?.ok) {
+        console.error('publicar', r?.status, await r?.text());
+        await apagar(l);
+        return { resposta: privado('Não consegui publicar. Um administrador precisa conferir as permissões do bot no canal de anúncios.') };
+      }
+      return { resposta: privado(`Anúncio publicado em <#${canal}>.`) };
     }
 
     const [, acao, lobbyId] = id?.split(':') ?? [];
@@ -132,15 +154,20 @@ async function assinaturaValida(req, corpo, chavePublica) {
 
 export default {
   async fetch(req, env) {
-    // Abrir /registrar no navegador cria o comando /painel (repetir não duplica).
+    // Abrir /registrar no navegador cria os comandos (repetir não duplica).
     if (req.method === 'GET' && new URL(req.url).pathname === '/registrar') {
       if (!env.DISCORD_TOKEN) return new Response('Falta o secret DISCORD_TOKEN no Cloudflare.', { status: 500 });
-      const r = await fetch(`https://discord.com/api/v10/applications/${env.APP_ID}/commands`, {
-        method: 'POST',
+      const comandos = [
+        { name: 'painel', description: 'Cria o painel de procura de lobby', default_member_permissions: '32', contexts: [0] },
+        { name: 'configurar', description: 'Define o canal onde os lobbies são anunciados', default_member_permissions: '8', contexts: [0],
+          options: [{ type: 7, name: 'canal', description: 'Canal dos anúncios', required: true, channel_types: [0, 5] }] },
+      ];
+      const r = await fetch(`${API}/applications/${env.APP_ID}/commands`, {
+        method: 'PUT',
         headers: { authorization: `Bot ${env.DISCORD_TOKEN}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ name: 'painel', description: 'Cria o painel de procura de lobby', default_member_permissions: '32', contexts: [0] }),
+        body: JSON.stringify(comandos),
       });
-      return new Response(r.ok ? 'Comando /painel registrado.' : `Erro ${r.status}: confira o token.`, { status: r.status });
+      return new Response(r.ok ? 'Comandos /painel e /configurar registrados.' : `Erro ${r.status}: confira o token.`, { status: r.status });
     }
     if (req.method !== 'POST') return new Response('ok');
     const corpo = await req.text();
@@ -151,7 +178,7 @@ export default {
     const { resposta, extra } = await env.LOBBIES.get(env.LOBBIES.idFromName(i.guild_id)).tratar(i);
     if (!extra) return Response.json(resposta);
     // Atualiza o anúncio e depois envia o código só para quem clicou.
-    const api = env.DISCORD_API ?? 'https://discord.com/api/v10';
+    const api = env.DISCORD_API ?? API;
     const enviar = async (url, body) => {
       const r = await fetch(api + url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       if (!r.ok) console.error(url.split('/')[1], r.status, await r.text());
