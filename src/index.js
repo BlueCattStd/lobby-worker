@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { painelCadastro, formularioCadastro, calcularCargos } from './cadastro.js';
 
 const ELOS = {
   ferro: ['Ferro', '🌑', '1578616549277966436'],
@@ -81,6 +82,19 @@ export class Lobbies extends DurableObject {
     const apagar = (l) => db.delete([`lobby:${l.id}`, `dono:${l.dono}`]);
 
     if (i.type === 2 && i.data.name === 'painel') return { resposta: painel() };
+    if (i.type === 2 && i.data.name === 'cargos') return { resposta: painelCadastro() };
+    if (i.type === 3 && id === 'cad:abrir') return { resposta: formularioCadastro(cargos) };
+
+    if (i.type === 5 && id === 'cad:form') {
+      const respostas = Object.fromEntries(i.data.components.map(({ component: c }) => [c.custom_id, c.values]));
+      const roles = calcularCargos(cargos, respostas);
+      const r = await this.discord('PATCH', `/guilds/${i.guild_id}/members/${user}`, { roles });
+      if (!r?.ok) {
+        console.error('cadastro', r?.status, await r?.text());
+        return { resposta: privado('Não consegui atualizar seus cargos. Um administrador precisa conferir a permissão e a posição do cargo do bot.') };
+      }
+      return { resposta: privado('✅ Cadastro salvo! Seus cargos foram atualizados.') };
+    }
 
     if (i.type === 2 && i.data.name === 'configurar') {
       if (!(BigInt(i.member.permissions) & ADMINISTRADOR)) return { resposta: privado('Só administradores podem configurar.') };
@@ -191,6 +205,7 @@ export default {
       if (!env.DISCORD_TOKEN) return new Response('Falta o secret DISCORD_TOKEN no Cloudflare.', { status: 500 });
       const comandos = [
         { name: 'painel', description: 'Cria o painel de procura de lobby', default_member_permissions: '32', contexts: [0] },
+        { name: 'cargos', description: 'Cria o painel de cadastro e cargos', default_member_permissions: '8', contexts: [0] },
         { name: 'configurar', description: 'Define o canal onde os lobbies são anunciados', default_member_permissions: '8', contexts: [0],
           options: [{ type: 7, name: 'canal', description: 'Canal dos anúncios', required: true, channel_types: [0, 5] }] },
       ];
@@ -199,7 +214,7 @@ export default {
         headers: { authorization: `Bot ${env.DISCORD_TOKEN}`, 'content-type': 'application/json' },
         body: JSON.stringify(comandos),
       });
-      return new Response(r.ok ? 'Comandos /painel e /configurar registrados.' : `Erro ${r.status}: confira o token.`, { status: r.status });
+      return new Response(r.ok ? 'Comandos /painel, /cargos e /configurar registrados.' : `Erro ${r.status}: confira o token.`, { status: r.status });
     }
     if (req.method !== 'POST') return new Response('ok');
     const corpo = await req.text();
