@@ -23,9 +23,6 @@ const GRUPOS = {
     ],
   },
 };
-// Separador do grupo "sobre você" (sexo e idade).
-const SEPARADOR_PERFIL = '1578805199269658816';
-
 export const painelCadastro = () => ({ type: 4, data: {
   embeds: [{ color: 0xed8702, title: '📝 Complete seu cadastro e aproveite a comunidade',
     description: [
@@ -43,7 +40,8 @@ export const painelCadastro = () => ({ type: 4, data: {
 } });
 
 export function formularioCadastro(cargos) {
-  const cadastrado = cargos.includes(SEPARADOR_PERFIL);
+  // Quem já tem o cargo de sexo já preencheu o cadastro.
+  const cadastrado = GRUPOS.sexo.opcoes.some(([, , cargo]) => cargos.includes(cargo));
   const components = Object.entries(GRUPOS).map(([chave, g]) => {
     const multi = !g.obrigatorio;
     const options = g.opcoes.map(([value, label, cargo, emoji]) => ({
@@ -61,8 +59,8 @@ export function formularioCadastro(cargos) {
 }
 
 export function calcularCargos(atuais, respostas) {
-  const gerenciados = new Set([SEPARADOR_PERFIL]);
-  const novos = new Set([SEPARADOR_PERFIL]);
+  const gerenciados = new Set();
+  const novos = new Set();
   for (const [chave, g] of Object.entries(GRUPOS)) {
     if (g.separador) gerenciados.add(g.separador);
     for (const [value, , cargo] of g.opcoes) {
