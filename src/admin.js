@@ -61,6 +61,13 @@ export async function admin(req, env) {
     return json({ erro: `Discord recusou (${r.status}): ${e.message ?? 'sem detalhes'}${detalhes}` }, 502);
   };
 
+  if (pathname.startsWith('/admin/api/lives')) {
+    const dados = req.method === 'POST' ? await req.json().catch(() => null) : null;
+    const objeto = env.LOBBIES.get(env.LOBBIES.idFromName('lives'));
+    const { status, corpo } = await objeto.painelLives(req.method, pathname.slice('/admin/api/lives'.length), dados, new URL(req.url).origin);
+    return json(corpo, status);
+  }
+
   if (req.method === 'GET' && pathname === '/admin/api/canais') {
     const servidores = await api('/users/@me/guilds');
     if (!servidores.ok) return falha(servidores);

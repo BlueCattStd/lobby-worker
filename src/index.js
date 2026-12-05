@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { painelCadastro, formularioCadastro, calcularCargos } from './cadastro.js';
 import { admin } from './admin.js';
 import { ticket, CARGO_MULHER } from './ticket.js';
+import * as lives from './lives.js';
 
 const ELOS = {
   ferro: ['Ferro', '🌑', '1578616549277966436'],
@@ -71,6 +72,15 @@ export class Lobbies extends DurableObject {
     }).catch(() => null);
   }
 
+  // Lives: usam um objeto separado, chamado 'lives'.
+  cronLives() { return lives.cron(this); }
+  painelLives(metodo, rota, dados, origem) { return lives.painel(this, metodo, rota, dados, origem); }
+  cargoLives() { return lives.cargoLives(this); }
+  chaveKick() { return lives.chavePublicaKick(this); }
+  // Responde na hora e processa em seguida, como as plataformas exigem.
+  eventoLive(...args) { this.ctx.waitUntil(lives.evento(this, ...args)); }
+  avisoRevogado(...args) { this.ctx.waitUntil(lives.revogado(this, ...args)); }
+
   async tratar(i) {
     const db = this.ctx.storage;
     const user = i.member.user.id;
@@ -84,13 +94,14 @@ export class Lobbies extends DurableObject {
 
     if (i.type === 2 && i.data.name === 'painel') return { resposta: painel() };
     if (i.type === 2 && i.data.name === 'cargos') return { resposta: painelCadastro() };
-    if (i.type === 3 && id === 'cad:abrir') return { resposta: formularioCadastro(cargos) };
+    const cargoLives = () => this.env.LOBBIES.get(this.env.LOBBIES.idFromName('lives')).cargoLives();
+    if (i.type === 3 && id === 'cad:abrir') return { resposta: formularioCadastro(cargos, await cargoLives()) };
 
     if (i.type === 3 && id.startsWith('tk:')) return { resposta: await ticket(this, i) };
 
     if (i.type === 5 && id === 'cad:form') {
       const respostas = Object.fromEntries(i.data.components.map(({ component: c }) => [c.custom_id, c.values]));
-      const roles = calcularCargos(cargos, respostas);
+      const roles = calcularCargos(cargos, respostas, await cargoLives());
       const r = await this.discord('PATCH', `/guilds/${i.guild_id}/members/${user}`, { roles });
       if (!r?.ok) {
         console.error('cadastro', r?.status, await r?.text());
@@ -201,8 +212,14 @@ async function assinaturaValida(req, corpo, chavePublica) {
   return crypto.subtle.verify('Ed25519', chave, hex(assinatura), new TextEncoder().encode(hora + corpo));
 }
 
+const objetoLives = (env) => env.LOBBIES.get(env.LOBBIES.idFromName('lives'));
+
 export default {
+  async scheduled(_evento, env) {
+    await objetoLives(env).cronLives();
+  },
   async fetch(req, env) {
+    if (new URL(req.url).pathname.startsWith('/webhooks/')) return lives.webhook(req, env, () => objetoLives(env));
     if (new URL(req.url).pathname.startsWith('/admin')) return admin(req, env);
     // Abrir /registrar no navegador cria os comandos (repetir não duplica).
     if (req.method === 'GET' && new URL(req.url).pathname === '/registrar') {

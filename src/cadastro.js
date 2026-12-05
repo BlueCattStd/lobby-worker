@@ -38,10 +38,16 @@ export const painelCadastro = () => ({ type: 4, data: {
     { type: 2, style: 2, custom_id: 'tk:abrir', label: 'Solicitar cadastro feminino' }] }],
 } });
 
-export function formularioCadastro(cargos) {
+// O cargo de avisos de live é escolhido no painel /admin.
+const grupos = (cargoLives) => ({
+  ...GRUPOS,
+  ...(cargoLives && { avisos: { label: 'Quer ser avisado das lives?', opcoes: [['lives', 'Sim, me avise', cargoLives, '🔔']] } }),
+});
+
+export function formularioCadastro(cargos, cargoLives) {
   // Quem já tem algum cargo do formulário já preencheu o cadastro.
   const cadastrado = Object.values(GRUPOS).some((g) => g.opcoes.some(([, , cargo]) => cargos.includes(cargo)));
-  const components = Object.entries(GRUPOS).map(([chave, g]) => {
+  const components = Object.entries(grupos(cargoLives)).map(([chave, g]) => {
     const multi = !g.obrigatorio;
     const options = g.opcoes.map(([value, label, cargo, emoji]) => ({
       label, value, ...(emoji && { emoji: { name: emoji } }),
@@ -57,10 +63,10 @@ export function formularioCadastro(cargos) {
   return { type: 9, data: { custom_id: 'cad:form', title: 'Meu cadastro', components } };
 }
 
-export function calcularCargos(atuais, respostas) {
+export function calcularCargos(atuais, respostas, cargoLives) {
   const gerenciados = new Set();
   const novos = new Set();
-  for (const [chave, g] of Object.entries(GRUPOS)) {
+  for (const [chave, g] of Object.entries(grupos(cargoLives))) {
     if (g.separador) gerenciados.add(g.separador);
     for (const [value, , cargo] of g.opcoes) {
       if (!cargo) continue;

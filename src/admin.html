@@ -17,6 +17,7 @@ button:disabled{opacity:.6}.cols{display:grid;grid-template-columns:repeat(auto-
 #previa{background:#313338;border-radius:8px;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;align-self:start;margin-top:12px}
 #caixa{border-left:4px solid;background:#2b2d31;border-radius:4px;padding:12px;margin-top:8px;overflow:hidden}
 #pm{float:right;max-width:80px;margin-left:10px}#pi{max-width:100%;margin-top:10px;display:block}#pt{font-weight:700;font-size:16px}
+form+h2{margin-top:28px}.streamer{background:#2b2d31;border-radius:8px;padding:12px;margin-bottom:8px;overflow-wrap:anywhere}.streamer button{margin:8px 8px 0 0;padding:6px 12px}.erro{color:#fa777c}
 #pr{font-size:12px;color:#949ba4;margin-top:10px}[hidden]{display:none!important}#status{margin-top:12px}
 </style></head><body><main>
 <h1>Painel de Administração</h1>
@@ -50,6 +51,26 @@ button:disabled{opacity:.6}.cols{display:grid;grid-template-columns:repeat(auto-
 <button id="enviar">Enviar</button>
 </form>
 </section>
+<section data-ferramenta="Lives">
+<h2>Avisos de live</h2>
+<form id="livesConfig">
+<label for="lCanal">Canal dos avisos</label><select id="lCanal" required></select>
+<label for="lCargo">Cargo marcado (aparece no cadastro)</label><select id="lCargo"></select>
+<label for="lTexto">Texto do aviso</label><textarea id="lTexto" rows="2" maxlength="1500"></textarea>
+<small>Você pode usar {nome}, {plataformas}, {titulo} e {categoria}.</small>
+<button>Salvar configuração</button>
+</form>
+<h2 style="margin-top:28px">Adicionar streamer</h2>
+<form id="livesNovo">
+<label for="nNome">Nome</label><input id="nNome" required maxlength="80">
+<label for="nTwitch">Usuário na Twitch</label><input id="nTwitch">
+<label for="nKick">Usuário na Kick</label><input id="nKick">
+<label for="nDiscord">ID no Discord (opcional)</label><input id="nDiscord" inputmode="numeric">
+<button>Adicionar</button>
+</form>
+<h2 style="margin-top:28px">Streamers</h2>
+<div id="streamers"></div>
+</section>
 </div>
 </div>
 <div id="status" role="status"></div>
@@ -68,7 +89,9 @@ $('login').onsubmit = async (e) => {
   try {
     const { canais } = await chamar('canais');
     $('canal').replaceChildren(new Option('Escolha um canal', ''), ...canais.map((c) => new Option(c.nome, c.id)));
+    $('lCanal').replaceChildren(new Option('Escolha um canal', ''), ...canais.map((c) => new Option(c.nome, c.id)));
     $('login').hidden = true; $('painel').hidden = false; aviso(''); previa();
+    lives().catch((x) => aviso(x.message));
   } catch (x) { aviso(x.message); }
 };
 function previa() {
@@ -125,5 +148,38 @@ $('form').onsubmit = async (e) => {
     aviso((d.mensagem ? 'Mensagem editada.' : 'Mensagem enviada.') + ' ID: ' + id);
   } catch (x) { aviso(x.message); }
   $('enviar').disabled = false;
+};
+
+// --- Lives ---
+function elemento(tag, texto, classe) { const e = document.createElement(tag); e.textContent = texto; if (classe) e.className = classe; return e; }
+function desenhar(d) {
+  $('lCanal').value = d.config.canal;
+  $('lCargo').replaceChildren(new Option('Nenhum', ''), ...d.cargos.map((c) => new Option(c.nome, c.id)));
+  $('lCargo').value = d.config.cargo;
+  $('lTexto').value = d.config.texto;
+  $('streamers').replaceChildren(...(d.streamers.length ? d.streamers.map((s) => {
+    const caixa = elemento('div', '', 'streamer');
+    const canais = [s.twitch && 'Twitch: ' + s.twitch, s.kick && 'Kick: ' + s.kick].filter(Boolean).join(' · ');
+    caixa.append(elemento('strong', s.nome + (s.aoVivo.length ? ' 🔴 ao vivo' : '')), elemento('div', canais), ...s.erros.map((x) => elemento('div', '⚠️ ' + x, 'erro')));
+    for (const [rotulo, rota] of [['Reinscrever', 'reinscrever'], ['Remover', 'remover']]) {
+      const b = elemento('button', rotulo); b.type = 'button';
+      b.onclick = () => { if (rota !== 'remover' || confirm('Remover ' + s.nome + '?')) lives('/' + rota, { id: s.id }, b).catch(() => {}); };
+      caixa.append(b);
+    }
+    return caixa;
+  }) : [elemento('p', 'Nenhum streamer cadastrado.')]));
+}
+async function lives(rota = '', dados, botao) {
+  if (botao) { botao.disabled = true; aviso('Aguarde...'); }
+  try {
+    desenhar(await chamar('lives' + rota, dados && { method: 'POST', body: JSON.stringify(dados) }));
+    if (botao) aviso('Pronto.');
+  } catch (x) { aviso(x.message); throw x; } finally { if (botao) botao.disabled = false; }
+}
+$('livesConfig').onsubmit = (e) => { e.preventDefault(); lives('/config', { canal: $('lCanal').value, cargo: $('lCargo').value, texto: $('lTexto').value }, e.submitter).catch(() => {}); };
+$('livesNovo').onsubmit = (e) => {
+  e.preventDefault();
+  lives('/streamer', { nome: $('nNome').value, twitch: $('nTwitch').value, kick: $('nKick').value, discord: $('nDiscord').value }, e.submitter)
+    .then(() => $('livesNovo').reset()).catch(() => {});
 };
 </script></body></html>
