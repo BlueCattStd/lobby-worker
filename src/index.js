@@ -76,6 +76,7 @@ export class Lobbies extends DurableObject {
   cronLives() { return lives.cron(this); }
   painelLives(metodo, rota, dados, origem) { return lives.painel(this, metodo, rota, dados, origem); }
   cargoLives() { return lives.cargoLives(this); }
+  testarLive(i) { return lives.testar(this, i); }
   chaveKick() { return lives.chavePublicaKick(this); }
   // Responde na hora e processa em seguida, como as plataformas exigem.
   eventoLive(...args) { this.ctx.waitUntil(lives.evento(this, ...args)); }
@@ -227,6 +228,8 @@ export default {
       const comandos = [
         { name: 'painel', description: 'Cria o painel de procura de lobby', default_member_permissions: '32', contexts: [0] },
         { name: 'cargos', description: 'Cria o painel de cadastro e cargos', default_member_permissions: '8', contexts: [0] },
+        { name: 'live-teste', description: 'Publica um aviso de live de teste', default_member_permissions: '8', contexts: [0],
+          options: [{ type: 5, name: 'marcar', description: 'Marcar como em um aviso real? (padrão: não)' }] },
         { name: 'configurar', description: 'Define o canal onde os lobbies são anunciados', default_member_permissions: '8', contexts: [0],
           options: [{ type: 7, name: 'canal', description: 'Canal dos anúncios', required: true, channel_types: [0, 5] }] },
       ];
@@ -235,7 +238,7 @@ export default {
         headers: { authorization: `Bot ${env.DISCORD_TOKEN}`, 'content-type': 'application/json' },
         body: JSON.stringify(comandos),
       });
-      return new Response(r.ok ? 'Comandos /painel, /cargos e /configurar registrados.' : `Erro ${r.status}: confira o token.`, { status: r.status });
+      return new Response(r.ok ? 'Comandos registrados: /painel, /cargos, /configurar e /live-teste.' : `Erro ${r.status}: confira o token.`, { status: r.status });
     }
     if (req.method !== 'POST') return new Response('ok');
     const corpo = await req.text();
@@ -243,6 +246,7 @@ export default {
     const i = JSON.parse(corpo);
     if (i.type === 1) return Response.json({ type: 1 });
     if (!i.guild_id) return Response.json(privado('Use dentro do servidor.'));
+    if (i.type === 2 && i.data.name === 'live-teste') return Response.json(await objetoLives(env).testarLive(i));
     const { resposta, extra } = await env.LOBBIES.get(env.LOBBIES.idFromName(i.guild_id)).tratar(i);
     if (!extra) return Response.json(resposta);
     // Atualiza o anúncio e depois envia o código só para quem clicou.

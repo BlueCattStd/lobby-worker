@@ -99,6 +99,9 @@ const lista = async (db) => [...(await db.list({ prefix: 's:' })).values()];
 const salvar = (db, s) => db.put(`s:${s.id}`, s);
 const config = async (db) => ({ canal: '', cargo: '', texto: TEXTO, ...(await db.get('config')) });
 
+const marcacao = ({ cargo }) => (cargo === 'everyone' ? '@everyone ' : cargo ? `<@&${cargo}> ` : '');
+const permitidas = ({ cargo }) => (cargo === 'everyone' ? { parse: ['everyone'] } : { roles: cargo ? [cargo] : [] });
+
 function mensagem(cfg, s, ativas) {
   const principal = s.live[ativas[0]];
   const nomes = ativas.map((p) => PLATAFORMAS[p].nome).join(' e ');
@@ -106,7 +109,7 @@ function mensagem(cfg, s, ativas) {
   const texto = cfg.texto.replace(/\{(nome|plataformas|titulo|categoria)\}/g, (_, k) => trocas[k]);
   const imagem = principal.imagem;
   return {
-    content: `${cfg.cargo ? `<@&${cfg.cargo}> ` : ''}${texto}`.slice(0, 2000),
+    content: `${marcacao(cfg)}${texto}`.slice(0, 2000),
     embeds: [{
       color: ativas[0] === 'kick' ? 0x53fc18 : 0x9146ff,
       title: (principal.titulo || `${s.nome} está ao vivo`).slice(0, 256),
@@ -115,7 +118,7 @@ function mensagem(cfg, s, ativas) {
       ...(imagem && { image: { url: `${imagem}${imagem.includes('?') ? '&' : '?'}t=${s.desde}` } }),
     }],
     components: [{ type: 1, components: ativas.map((p) => ({ type: 2, style: 5, label: `Assistir na ${PLATAFORMAS[p].nome}`, emoji: { name: PLATAFORMAS[p].emoji }, url: PLATAFORMAS[p].link(s[p]) })) }],
-    allowed_mentions: { roles: cfg.cargo ? [cfg.cargo] : [] },
+    allowed_mentions: permitidas(cfg),
   };
 }
 
@@ -210,14 +213,24 @@ async function inscrever(obj, s, origem) {
 
 const limpar = (v) => (v ?? '').trim().toLowerCase().replace(/^(https?:\/\/)?(www\.)?(twitch\.tv|kick\.com)\//, '').replace(/^@|[/?].*$/g, '');
 
+// O Discord limita consultas seguidas; espera o tempo pedido e tenta de novo.
+async function ler(obj, caminho) {
+  for (let tentativa = 0; ; tentativa++) {
+    const r = await obj.discord('GET', caminho);
+    if (r?.ok) return r.json();
+    if (r?.status !== 429 || tentativa === 2) throw new Error(`o Discord recusou a consulta (${r?.status ?? 'sem resposta'})`);
+    const { retry_after: espera = 1 } = await r.json().catch(() => ({}));
+    await new Promise((ok) => setTimeout(ok, Math.min(espera, 5) * 1000 + 100));
+  }
+}
+
 async function cargosDisponiveis(obj) {
-  const g = await obj.discord('GET', '/users/@me/guilds');
-  if (!g?.ok) return [];
   const cargos = [];
-  for (const servidor of await g.json()) {
-    const r = await obj.discord('GET', `/guilds/${servidor.id}/roles`);
-    if (!r?.ok) continue;
-    cargos.push(...(await r.json()).filter((c) => c.id !== servidor.id && !c.managed && !(BigInt(c.permissions) & PERIGOSAS))
+  for (const servidor of await ler(obj, '/users/@me/guilds')) {
+    const todos = await ler(obj, `/guilds/${servidor.id}/roles`);
+    // Permissões que o @everyone já tem não são um ganho para quem pega o cargo.
+    const comuns = BigInt(todos.find((c) => c.id === servidor.id)?.permissions ?? 0);
+    cargos.push(...todos.filter((c) => c.id !== servidor.id && !c.managed && !(BigInt(c.permissions) & PERIGOSAS & ~comuns))
       .map((c) => ({ id: c.id, nome: c.name })));
   }
   return cargos;
@@ -227,15 +240,20 @@ async function cargosDisponiveis(obj) {
 export const painel = (obj, metodo, rota, d, origem) => naFila(obj, async () => {
   const db = obj.ctx.storage;
   const erro = (mensagem) => ({ status: 400, corpo: { erro: mensagem } });
+  let falha;
   const resposta = async () => ({ status: 200, corpo: {
-    config: await config(db), cargos: await cargosDisponiveis(obj),
+    config: await config(db), cargos: await cargosDisponiveis(obj).catch((e) => { falha = e.message; return []; }), falha,
     streamers: (await lista(db)).map((s) => ({ id: s.id, nome: s.nome, twitch: s.twitch, kick: s.kick, aoVivo: Object.keys(s.live), erros: s.erros ?? [] })),
   } });
 
   if (metodo === 'GET' && rota === '') return resposta();
   if (metodo === 'POST' && rota === '/config') {
     if (!/^\d{17,20}$/.test(d?.canal)) return erro('Escolha o canal dos avisos.');
-    if (d.cargo && !(await cargosDisponiveis(obj)).some((c) => c.id === d.cargo)) return erro('Esse cargo não pode ser usado para avisos.');
+    if (d.cargo && d.cargo !== 'everyone') {
+      let permitidos;
+      try { permitidos = await cargosDisponiveis(obj); } catch (e) { return erro(`Não consegui conferir o cargo: ${e.message}.`); }
+      if (!permitidos.some((c) => c.id === d.cargo)) return erro('Esse cargo não pode ser usado para avisos.');
+    }
     await db.put('config', { canal: d.canal, cargo: d.cargo || '', texto: String(d.texto || TEXTO).slice(0, 1500) });
     return resposta();
   }
@@ -272,7 +290,26 @@ export const painel = (obj, metodo, rota, d, origem) => naFila(obj, async () => 
   return { status: 404, corpo: { erro: 'Não encontrado.' } };
 });
 
-export const cargoLives = async (obj) => (await config(obj.ctx.storage)).cargo;
+// @everyone não é um cargo que se escolhe no cadastro.
+export const cargoLives = async (obj) => {
+  const { cargo } = await config(obj.ctx.storage);
+  return cargo === 'everyone' ? '' : cargo;
+};
+
+// /live-teste: publica um aviso de exemplo no canal configurado.
+export async function testar(obj, i) {
+  const privado = (content) => ({ type: 4, data: { content, flags: 64 } });
+  if (!(BigInt(i.member.permissions) & (1n << 3n))) return privado('Só administradores podem usar este comando.');
+  const cfg = await config(obj.ctx.storage);
+  if (!cfg.canal) return privado('Escolha e salve o canal em /admin → Lives.');
+  const marcar = i.data.options?.find((o) => o.name === 'marcar')?.value === true;
+  const exemplo = { nome: 'Streamer de teste', twitch: 'twitch', desde: Date.now(), live: { twitch: { titulo: 'Live de teste', jogo: 'VALORANT' } } };
+  const m = mensagem(marcar ? cfg : { ...cfg, cargo: '' }, exemplo, ['twitch']);
+  m.content = `🧪 **TESTE** ${m.content}`.slice(0, 2000);
+  const r = await obj.discord('POST', `/channels/${cfg.canal}/messages`, m);
+  if (!r?.ok) return privado(`Não consegui publicar (${r?.status ?? 'sem resposta'}). Confira as permissões do bot no canal.`);
+  return privado(`Aviso de teste publicado em <#${cfg.canal}>${marcar ? ' com marcação' : ' sem marcação'}.`);
+}
 
 // --- Recebimento dos webhooks (roda no Worker) ---
 const texto = (t) => new TextEncoder().encode(t);

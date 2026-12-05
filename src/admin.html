@@ -55,7 +55,7 @@ form+h2{margin-top:28px}.streamer{background:#2b2d31;border-radius:8px;padding:1
 <h2>Avisos de live</h2>
 <form id="livesConfig">
 <label for="lCanal">Canal dos avisos</label><select id="lCanal" required></select>
-<label for="lCargo">Cargo marcado (aparece no cadastro)</label><select id="lCargo"></select>
+<label for="lCargo">Quem marcar (cargos aparecem no cadastro)</label><select id="lCargo"></select>
 <label for="lTexto">Texto do aviso</label><textarea id="lTexto" rows="2" maxlength="1500"></textarea>
 <small>Você pode usar {nome}, {plataformas}, {titulo} e {categoria}.</small>
 <button>Salvar configuração</button>
@@ -154,9 +154,11 @@ $('form').onsubmit = async (e) => {
 function elemento(tag, texto, classe) { const e = document.createElement(tag); e.textContent = texto; if (classe) e.className = classe; return e; }
 function desenhar(d) {
   $('lCanal').value = d.config.canal;
-  $('lCargo').replaceChildren(new Option('Nenhum', ''), ...d.cargos.map((c) => new Option(c.nome, c.id)));
+  $('lCargo').replaceChildren(new Option('Nenhum', ''), new Option('@everyone', 'everyone'), ...d.cargos.map((c) => new Option(c.nome, c.id)));
   $('lCargo').value = d.config.cargo;
   $('lTexto').value = d.config.texto;
+  if (d.falha) aviso('Não consegui listar os cargos: ' + d.falha + '. Recarregue a página.');
+  else if (!d.cargos.length) aviso('Nenhum cargo disponível. Cargos com permissões de moderação e cargos de bots ficam de fora.');
   $('streamers').replaceChildren(...(d.streamers.length ? d.streamers.map((s) => {
     const caixa = elemento('div', '', 'streamer');
     const canais = [s.twitch && 'Twitch: ' + s.twitch, s.kick && 'Kick: ' + s.kick].filter(Boolean).join(' · ');
