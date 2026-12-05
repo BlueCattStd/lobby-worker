@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { painelCadastro, formularioCadastro, calcularCargos } from './cadastro.js';
 import { admin } from './admin.js';
+import { ticket, CARGO_MULHER } from './ticket.js';
 
 const ELOS = {
   ferro: ['Ferro', '🌑', '1578616549277966436'],
@@ -13,7 +14,6 @@ const ELOS = {
   imortal: ['Imortal', '♦️', '1578824162347061308'],
   radiante: ['Radiante', '🌟', '1578824449833177099'],
 };
-const CARGO_MULHER = '1578616229386522635';
 const DURACAO = 30 * 60 * 1000;
 const ESPERA = 5 * 60 * 1000; // intervalo entre marcações da mesma pessoa
 const GERENCIAR_MENSAGENS = 1n << 13n;
@@ -85,6 +85,8 @@ export class Lobbies extends DurableObject {
     if (i.type === 2 && i.data.name === 'painel') return { resposta: painel() };
     if (i.type === 2 && i.data.name === 'cargos') return { resposta: painelCadastro() };
     if (i.type === 3 && id === 'cad:abrir') return { resposta: formularioCadastro(cargos) };
+
+    if (i.type === 3 && id.startsWith('tk:')) return { resposta: await ticket(this, i) };
 
     if (i.type === 5 && id === 'cad:form') {
       const respostas = Object.fromEntries(i.data.components.map(({ component: c }) => [c.custom_id, c.values]));

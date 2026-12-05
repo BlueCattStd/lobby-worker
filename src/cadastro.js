@@ -1,9 +1,5 @@
 // Cadastro de membros: painel, formulário e cálculo dos cargos.
 const GRUPOS = {
-  sexo: {
-    label: 'Sexo', obrigatorio: true,
-    opcoes: [['homem', 'Homem', '1578616102232129638'], ['mulher', 'Mulher', '1578616229386522635']],
-  },
   idade: {
     label: 'Tem 18 anos ou mais?', obrigatorio: true,
     opcoes: [['sim', 'Sim', '1578616466557771926'], ['nao', 'Não', null]],
@@ -34,14 +30,17 @@ export const painelCadastro = () => ({ type: 4, data: {
       '',
       'O cadastro é **necessário** para essas funções e ajuda a manter a comunidade organizada.',
       '',
+      '🙋‍♀️ **Cadastro feminino:** use o botão próprio. Um ticket privado é aberto para a moderação analisar.',
+      '',
       '🔄 Subiu de elo ou começou um jogo novo? Use o mesmo botão para **atualizar**. O formulário abre com o que você já marcou.',
     ].join('\n') }],
-  components: [{ type: 1, components: [{ type: 2, style: 1, custom_id: 'cad:abrir', label: 'Preencher ou atualizar cadastro' }] }],
+  components: [{ type: 1, components: [{ type: 2, style: 1, custom_id: 'cad:abrir', label: 'Preencher ou atualizar cadastro' },
+    { type: 2, style: 2, custom_id: 'tk:abrir', label: 'Solicitar cadastro feminino' }] }],
 } });
 
 export function formularioCadastro(cargos) {
-  // Quem já tem o cargo de sexo já preencheu o cadastro.
-  const cadastrado = GRUPOS.sexo.opcoes.some(([, , cargo]) => cargos.includes(cargo));
+  // Quem já tem algum cargo do formulário já preencheu o cadastro.
+  const cadastrado = Object.values(GRUPOS).some((g) => g.opcoes.some(([, , cargo]) => cargos.includes(cargo)));
   const components = Object.entries(GRUPOS).map(([chave, g]) => {
     const multi = !g.obrigatorio;
     const options = g.opcoes.map(([value, label, cargo, emoji]) => ({
