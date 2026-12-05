@@ -3,6 +3,7 @@
   "main": "src/index.js",
   "vars": { "APP_ID": "1578829756072460341", "DISCORD_PUBLIC_KEY": "020364ccf1ff38088f527c0813010c4bc08b07580d46d0799492595a098e1213" },
   "compatibility_date": "2026-11-01",
+  "triggers": { "crons": ["* * * * *"] },
   "durable_objects": { "bindings": [{ "name": "LOBBIES", "class_name": "Lobbies" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobbies"] }]
 }
