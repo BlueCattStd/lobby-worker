@@ -13,6 +13,7 @@ const ELOS = {
 };
 const CARGO_MULHER = '1578616229386522635';
 const DURACAO = 30 * 60 * 1000;
+const ESPERA = 5 * 60 * 1000; // intervalo entre marcações da mesma pessoa
 const GERENCIAR_MENSAGENS = 1n << 13n;
 const ADMINISTRADOR = 1n << 3n;
 const API = 'https://discord.com/api/v10';
@@ -118,12 +119,22 @@ export class Lobbies extends DurableObject {
       const l = { id: i.id, dono: user, publico, codigo, elos: campos.elos, vagas: Number(campos.vagas[0]), entraram: [], expira: Date.now() + DURACAO };
       const canal = await db.get('canal');
       if (!canal) return { resposta: privado('O canal de anúncios ainda não foi configurado. Avise um administrador.') };
+      const liberado = (await db.get(`espera:${user}`)) ?? 0;
+      if (liberado > Date.now())
+        return { resposta: privado(`Você marcou os elos há pouco. Tente de novo <t:${Math.ceil(liberado / 1000)}:R>.`) };
       // Salva antes de publicar para impedir dois envios ao mesmo tempo.
       await db.put({ [`lobby:${l.id}`]: l, [`dono:${user}`]: l.id });
-      const r = await this.discord('POST', `/channels/${canal}/messages`, anuncio(l));
+      const marcar = l.elos.map((e) => ELOS[e][2]);
+      await db.put(`espera:${user}`, Date.now() + ESPERA);
+      const r = await this.discord('POST', `/channels/${canal}/messages`, {
+        ...anuncio(l),
+        content: marcar.map((cargo) => `<@&${cargo}>`).join(' '),
+        allowed_mentions: { roles: marcar },
+      });
       if (!r?.ok) {
         console.error('publicar', r?.status, await r?.text());
         await apagar(l);
+        await db.delete(`espera:${user}`);
         return { resposta: privado('Não consegui publicar. Um administrador precisa conferir as permissões do bot no canal de anúncios.') };
       }
       const { id: msg } = await r.json().catch(() => ({}));
