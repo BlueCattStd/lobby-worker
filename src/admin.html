@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Painel de Embeds</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#1e1f22;color:#dbdee1;font:14px/1.45 system-ui,sans-serif;padding:24px 16px}
+main{max-width:960px;margin:auto}h1{font-size:20px}label{display:block;margin:12px 0 4px;font-weight:600}
+input,textarea,select{width:100%;padding:9px;background:#2b2d31;color:inherit;border:1px solid #3f4147;border-radius:6px;font:inherit}
+input[type=color]{height:38px;padding:3px}input[type=checkbox]{width:auto}
+button{margin-top:16px;padding:10px 18px;border:0;border-radius:6px;background:#5865f2;color:#fff;font-weight:600;cursor:pointer}
+button:disabled{opacity:.6}.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px}
+#previa{background:#313338;border-radius:8px;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;align-self:start;margin-top:12px}
+#caixa{border-left:4px solid;background:#2b2d31;border-radius:4px;padding:12px;margin-top:8px;overflow:hidden}
+#pm{float:right;max-width:80px;margin-left:10px}#pi{max-width:100%;margin-top:10px;display:block}#pt{font-weight:700;font-size:16px}
+#pr{font-size:12px;color:#949ba4;margin-top:10px}[hidden]{display:none!important}#status{margin-top:12px}
+</style></head><body><main>
+<h1>Painel de Embeds</h1>
+<form id="login"><label for="senha">Senha</label><input id="senha" type="password" required autocomplete="current-password"><button>Entrar</button></form>
+<div id="painel" class="cols" hidden>
+<form id="form">
+<label for="canal">Canal</label><select id="canal" required></select>
+<label for="conteudo">Texto fora do embed</label><textarea id="conteudo" rows="2" maxlength="2000"></textarea>
+<label for="titulo">Título</label><input id="titulo" maxlength="256">
+<label for="descricao">Descrição</label><textarea id="descricao" rows="8" maxlength="4000"></textarea>
+<label for="cor">Cor</label><input id="cor" type="color" value="#ed8702">
+<label for="imagem">Imagem (URL)</label><input id="imagem" type="url">
+<label for="miniatura">Miniatura (URL)</label><input id="miniatura" type="url">
+<label for="rodape">Rodapé</label><input id="rodape" maxlength="2048">
+<label for="mensagem">ID da mensagem (só para editar)</label><input id="mensagem" inputmode="numeric">
+<label><input id="marcar" type="checkbox"> Permitir marcações (@everyone, cargos e pessoas)</label>
+<button id="enviar">Enviar</button>
+</form>
+<div id="previa"><div id="pc"></div><div id="caixa"><img id="pm" alt=""><div id="pt"></div><div id="pd"></div><img id="pi" alt=""><div id="pr"></div></div></div>
+</div>
+<div id="status" role="status"></div>
+</main><script>
+const $ = (id) => document.getElementById(id);
+let senha = '';
+async function chamar(rota, init = {}) {
+  const r = await fetch('/admin/api/' + rota, { ...init, headers: { 'x-senha': encodeURIComponent(senha), 'content-type': 'application/json' } });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.erro);
+  return d;
+}
+const aviso = (t) => { $('status').textContent = t; };
+$('login').onsubmit = async (e) => {
+  e.preventDefault(); senha = $('senha').value; aviso('Entrando...');
+  try {
+    const { canais } = await chamar('canais');
+    $('canal').replaceChildren(new Option('Escolha um canal', ''), ...canais.map((c) => new Option(c.nome, c.id)));
+    $('login').hidden = true; $('painel').hidden = false; aviso(''); previa();
+  } catch (x) { aviso(x.message); }
+};
+function previa() {
+  for (const [campo, alvo] of [['conteudo', 'pc'], ['titulo', 'pt'], ['descricao', 'pd'], ['rodape', 'pr']]) $(alvo).textContent = $(campo).value;
+  for (const [campo, alvo] of [['imagem', 'pi'], ['miniatura', 'pm']]) {
+    const v = $(campo).value; $(alvo).hidden = !v; if (v) $(alvo).src = v; else $(alvo).removeAttribute('src');
+  }
+  $('caixa').style.borderColor = $('cor').value;
+  $('caixa').hidden = !['titulo', 'descricao', 'rodape', 'imagem', 'miniatura'].some((c) => $(c).value.trim());
+}
+$('form').oninput = previa;
+$('form').onsubmit = async (e) => {
+  e.preventDefault(); $('enviar').disabled = true; aviso('Enviando...');
+  const d = Object.fromEntries(['canal', 'conteudo', 'titulo', 'descricao', 'cor', 'imagem', 'miniatura', 'rodape', 'mensagem'].map((c) => [c, $(c).value.trim()]));
+  d.marcar = $('marcar').checked;
+  try {
+    const { id } = await chamar('enviar', { method: 'POST', body: JSON.stringify(d) });
+    aviso((d.mensagem ? 'Mensagem editada.' : 'Mensagem enviada.') + ' ID: ' + id);
+  } catch (x) { aviso(x.message); }
+  $('enviar').disabled = false;
+};
+</script></body></html>

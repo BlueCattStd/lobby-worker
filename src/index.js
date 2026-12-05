@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { painelCadastro, formularioCadastro, calcularCargos } from './cadastro.js';
+import { admin } from './admin.js';
 
 const ELOS = {
   ferro: ['Ferro', '🌑', '1578616549277966436'],
@@ -200,6 +201,7 @@ async function assinaturaValida(req, corpo, chavePublica) {
 
 export default {
   async fetch(req, env) {
+    if (new URL(req.url).pathname.startsWith('/admin')) return admin(req, env);
     // Abrir /registrar no navegador cria os comandos (repetir não duplica).
     if (req.method === 'GET' && new URL(req.url).pathname === '/registrar') {
       if (!env.DISCORD_TOKEN) return new Response('Falta o secret DISCORD_TOKEN no Cloudflare.', { status: 500 });
