@@ -1,9 +1,15 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Painel de Embeds</title>
+<title>Painel de Administração</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#1e1f22;color:#dbdee1;font:14px/1.45 system-ui,sans-serif;padding:24px 16px}
-main{max-width:960px;margin:auto}h1{font-size:20px}label{display:block;margin:12px 0 4px;font-weight:600}
+main{max-width:1160px;margin:auto}
+#painel{display:grid;grid-template-columns:200px 1fr;gap:24px}@media(max-width:720px){#painel{grid-template-columns:1fr}}
+nav button,.abas button{display:block;margin:0 0 6px;background:transparent;color:#b5bac1;text-align:left}
+nav button{width:100%}.abas{display:flex;gap:6px;border-bottom:1px solid #3f4147;padding-bottom:4px}
+button[aria-selected=true]{background:#404249;color:#fff}h2{font-size:17px;margin:0 0 12px}
+#json{font:13px/1.5 ui-monospace,monospace;min-height:380px}small{display:block;color:#949ba4;margin-top:6px}
+h1{font-size:20px}label{display:block;margin:12px 0 4px;font-weight:600}
 input,textarea,select{width:100%;padding:9px;background:#2b2d31;color:inherit;border:1px solid #3f4147;border-radius:6px;font:inherit}
 input[type=color]{height:38px;padding:3px}input[type=checkbox]{width:auto}
 button{margin-top:16px;padding:10px 18px;border:0;border-radius:6px;background:#5865f2;color:#fff;font-weight:600;cursor:pointer}
@@ -13,11 +19,17 @@ button:disabled{opacity:.6}.cols{display:grid;grid-template-columns:repeat(auto-
 #pm{float:right;max-width:80px;margin-left:10px}#pi{max-width:100%;margin-top:10px;display:block}#pt{font-weight:700;font-size:16px}
 #pr{font-size:12px;color:#949ba4;margin-top:10px}[hidden]{display:none!important}#status{margin-top:12px}
 </style></head><body><main>
-<h1>Painel de Embeds</h1>
+<h1>Painel de Administração</h1>
 <form id="login"><label for="senha">Senha</label><input id="senha" type="password" required autocomplete="current-password"><button>Entrar</button></form>
-<div id="painel" class="cols" hidden>
+<div id="painel" hidden>
+<nav id="menu" aria-label="Categorias"></nav>
+<div id="ferramentas">
+<section data-ferramenta="Gerador de Embed">
+<h2>Gerador de Embed</h2>
+<div class="abas" role="tablist"><button type="button" role="tab" data-aba="visual" aria-selected="true">Visual</button><button type="button" role="tab" data-aba="codigo" aria-selected="false">JSON</button></div>
 <form id="form">
 <label for="canal">Canal</label><select id="canal" required></select>
+<div id="visual" class="cols"><div>
 <label for="conteudo">Texto fora do embed</label><textarea id="conteudo" rows="2" maxlength="2000"></textarea>
 <label for="titulo">Título</label><input id="titulo" maxlength="256">
 <label for="descricao">Descrição</label><textarea id="descricao" rows="8" maxlength="4000"></textarea>
@@ -25,11 +37,20 @@ button:disabled{opacity:.6}.cols{display:grid;grid-template-columns:repeat(auto-
 <label for="imagem">Imagem (URL)</label><input id="imagem" type="url">
 <label for="miniatura">Miniatura (URL)</label><input id="miniatura" type="url">
 <label for="rodape">Rodapé</label><input id="rodape" maxlength="2048">
+</div>
+<div id="previa"><div id="pc"></div><div id="caixa"><img id="pm" alt=""><div id="pt"></div><div id="pd"></div><img id="pi" alt=""><div id="pr"></div></div></div>
+</div>
+<div id="codigo" hidden>
+<label for="json">JSON da mensagem</label><textarea id="json" spellcheck="false"></textarea>
+<small>Campos aceitos: content, embeds, components e flags. Cores são números (ex.: 15566402). Botões e menus de outros geradores não executam ações aqui.</small>
+<button type="button" id="gerar">Gerar a partir do visual</button> <button type="button" id="formatar">Formatar</button>
+</div>
 <label for="mensagem">ID da mensagem (só para editar)</label><input id="mensagem" inputmode="numeric">
 <label><input id="marcar" type="checkbox"> Permitir marcações (@everyone, cargos e pessoas)</label>
 <button id="enviar">Enviar</button>
 </form>
-<div id="previa"><div id="pc"></div><div id="caixa"><img id="pm" alt=""><div id="pt"></div><div id="pd"></div><img id="pi" alt=""><div id="pr"></div></div></div>
+</section>
+</div>
 </div>
 <div id="status" role="status"></div>
 </main><script>
@@ -58,12 +79,48 @@ function previa() {
   $('caixa').style.borderColor = $('cor').value;
   $('caixa').hidden = !['titulo', 'descricao', 'rodape', 'imagem', 'miniatura'].some((c) => $(c).value.trim());
 }
-$('form').oninput = previa;
+$('form').oninput = (e) => { if (e.target.id === 'json') jsonEditado = true; previa(); };
+
+// Categorias: cada <section data-ferramenta="Nome"> vira um item do menu.
+const secoes = [...document.querySelectorAll('[data-ferramenta]')];
+function abrirFerramenta(secao) {
+  secoes.forEach((s, n) => { s.hidden = s !== secao; $('menu').children[n].setAttribute('aria-selected', s === secao); });
+}
+$('menu').replaceChildren(...secoes.map((s) => {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = s.dataset.ferramenta; b.onclick = () => abrirFerramenta(s); return b;
+}));
+abrirFerramenta(secoes[0]);
+
+let aba = 'visual', jsonEditado = false;
+function doVisual() {
+  const v = (c) => $(c).value.trim() || undefined;
+  const url = (c) => v(c) && { url: v(c) };
+  const embed = { title: v('titulo'), description: v('descricao'), image: url('imagem'), thumbnail: url('miniatura'), footer: v('rodape') && { text: v('rodape') } };
+  const tem = Object.values(embed).some(Boolean);
+  if (tem) embed.color = parseInt($('cor').value.slice(1), 16);
+  return JSON.stringify({ content: v('conteudo') ?? '', embeds: tem ? [embed] : [] }, null, 2);
+}
+document.querySelectorAll('[data-aba]').forEach((b) => { b.onclick = () => {
+  aba = b.dataset.aba;
+  document.querySelectorAll('[data-aba]').forEach((x) => x.setAttribute('aria-selected', x === b));
+  $('visual').hidden = aba !== 'visual'; $('codigo').hidden = aba !== 'codigo';
+  if (aba === 'codigo' && !jsonEditado) $('json').value = doVisual();
+}; });
+$('gerar').onclick = () => {
+  if (jsonEditado && !confirm('Substituir o JSON editado pelo conteúdo do visual?')) return;
+  $('json').value = doVisual(); jsonEditado = false;
+};
+$('formatar').onclick = () => {
+  try { $('json').value = JSON.stringify(JSON.parse($('json').value), null, 2); aviso(''); } catch (x) { aviso('JSON inválido: ' + x.message); }
+};
 $('form').onsubmit = async (e) => {
   e.preventDefault(); $('enviar').disabled = true; aviso('Enviando...');
   const d = Object.fromEntries(['canal', 'conteudo', 'titulo', 'descricao', 'cor', 'imagem', 'miniatura', 'rodape', 'mensagem'].map((c) => [c, $(c).value.trim()]));
   d.marcar = $('marcar').checked;
   try {
+    if (aba === 'codigo') {
+      try { d.json = JSON.parse($('json').value); } catch (x) { throw new Error('JSON inválido: ' + x.message); }
+    }
     const { id } = await chamar('enviar', { method: 'POST', body: JSON.stringify(d) });
     aviso((d.mensagem ? 'Mensagem editada.' : 'Mensagem enviada.') + ' ID: ' + id);
   } catch (x) { aviso(x.message); }

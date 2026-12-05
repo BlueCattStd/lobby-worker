@@ -27,6 +27,17 @@ function montar(d) {
   };
 }
 
+// Modo JSON: o Discord valida o conteúdo; aqui só filtramos os campos aceitos.
+function montarJson(j, marcar) {
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
+  const corpo = {};
+  for (const chave of ['content', 'embeds', 'components']) if (j[chave] !== undefined) corpo[chave] = j[chave];
+  if (!corpo.content && !corpo.embeds?.length && !corpo.components?.length) return null;
+  if (j.flags & 32768) corpo.flags = 32768; // Components V2
+  corpo.allowed_mentions = { parse: marcar === true ? ['everyone', 'roles', 'users'] : [] };
+  return corpo;
+}
+
 export async function admin(req, env) {
   const { pathname } = new URL(req.url);
   if (req.method === 'GET' && pathname === '/admin') {
@@ -44,7 +55,11 @@ export async function admin(req, env) {
   const api = (caminho, init = {}) => fetch((env.DISCORD_API ?? 'https://discord.com/api/v10') + caminho, {
     ...init, headers: { authorization: `Bot ${env.DISCORD_TOKEN}`, 'content-type': 'application/json' },
   });
-  const falha = async (r) => json({ erro: `Discord recusou (${r.status}): ${(await r.json().catch(() => ({}))).message ?? 'sem detalhes'}` }, 502);
+  const falha = async (r) => {
+    const e = await r.json().catch(() => ({}));
+    const detalhes = e.errors ? ` ${JSON.stringify(e.errors).slice(0, 600)}` : '';
+    return json({ erro: `Discord recusou (${r.status}): ${e.message ?? 'sem detalhes'}${detalhes}` }, 502);
+  };
 
   if (req.method === 'GET' && pathname === '/admin/api/canais') {
     const servidores = await api('/users/@me/guilds');
@@ -63,7 +78,7 @@ export async function admin(req, env) {
     const d = await req.json().catch(() => null);
     if (!d || !/^\d{17,20}$/.test(d.canal)) return json({ erro: 'Escolha um canal.' }, 400);
     if (d.mensagem && !/^\d{17,20}$/.test(d.mensagem)) return json({ erro: 'ID de mensagem inválido.' }, 400);
-    const corpo = montar(d);
+    const corpo = d.json === undefined ? montar(d) : montarJson(d.json, d.marcar);
     if (!corpo) return json({ erro: 'Preencha o texto ou algum campo do embed.' }, 400);
     const r = await api(`/channels/${d.canal}/messages${d.mensagem ? `/${d.mensagem}` : ''}`,
       { method: d.mensagem ? 'PATCH' : 'POST', body: JSON.stringify(corpo) });
