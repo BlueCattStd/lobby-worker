@@ -345,7 +345,7 @@ export default {
         headers: { authorization: `Bot ${env.DISCORD_TOKEN}`, 'content-type': 'application/json' },
         body: JSON.stringify(comandos),
       });
-      return new Response(r.ok ? 'Comandos registrados: /painel, /cargos, /configurar e /live-teste.' : `Erro ${r.status}: confira o token.`, { status: r.status });
+      return new Response(r.ok ? 'Comandos registrados: /painel, /cargos, /configurar, /live-teste, /perfil-valorant-painel e /perfil.' : `Erro ${r.status}: confira o token.`, { status: r.status });
     }
     if (req.method !== 'POST') return new Response('ok');
     const corpo = await req.text();
