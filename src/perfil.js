@@ -11,7 +11,7 @@ export function painelPerfil(livre) {
   return {
     embeds: [{
       color: PADRAO,
-      title: '🔎 Perfil de Valorant',
+      title: 'Card do Jogador | Valorant',
       description: [
         'Veja o **mini card** de um jogador: rank atual, pico, nível e região.',
         '',
