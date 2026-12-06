@@ -151,6 +151,38 @@ export const cron = (obj) => naFila(obj, async () => {
   }
 });
 
+// Resume as últimas partidas ranqueadas do jogador. Campos ausentes na resposta só deixam o dado de fora.
+function resumoPartidas(lista, puuid) {
+  const t = { jogos: 0, vitorias: 0, abates: 0, mortes: 0, assist: 0, score: 0, rodadas: 0, dano: 0, cab: 0, corpo: 0, perna: 0, forma: [], agentes: {} };
+  for (const p of Array.isArray(lista) ? lista : []) {
+    const eu = (p.players?.all_players ?? p.players ?? []).find?.((x) => x.puuid === puuid);
+    if (!eu) continue;
+    const st = eu.stats ?? {};
+    const time = eu.team_id ?? eu.team;
+    const venceu = (p.teams ?? []).find?.((x) => x.team_id === time)?.won ?? p.teams?.[String(time).toLowerCase()]?.has_won;
+    t.jogos++;
+    if (venceu) t.vitorias++;
+    t.forma.push(venceu ? 'V' : 'D');
+    t.abates += st.kills ?? 0; t.mortes += st.deaths ?? 0; t.assist += st.assists ?? 0; t.score += st.score ?? 0;
+    t.dano += st.damage?.dealt ?? st.damage_made ?? 0;
+    t.cab += st.headshots ?? 0; t.corpo += st.bodyshots ?? 0; t.perna += st.legshots ?? 0;
+    t.rodadas += p.metadata?.rounds_played ?? (p.rounds?.length ?? 0);
+    const ag = eu.agent?.name ?? eu.character;
+    if (ag) t.agentes[ag] = (t.agentes[ag] ?? 0) + 1;
+  }
+  if (!t.jogos) return null;
+  const tiros = t.cab + t.corpo + t.perna;
+  const topo = Object.entries(t.agentes).sort((a, b) => b[1] - a[1])[0];
+  return {
+    jogos: t.jogos, vitorias: t.vitorias, forma: t.forma.join(' '),
+    kd: t.mortes ? t.abates / t.mortes : t.abates,
+    acs: t.rodadas ? Math.round(t.score / t.rodadas) : null,
+    adr: t.rodadas && t.dano ? Math.round(t.dano / t.rodadas) : null,
+    hs: tiros ? Math.round((t.cab / tiros) * 100) : null,
+    agente: topo?.[0], agenteJogos: topo?.[1],
+  };
+}
+
 const CACHE_PERFIL = 10 * 60 * 1000;
 
 // Dados do mini card. Contas vinculadas usam o puuid salvo; as outras são buscadas pelo Riot ID.
@@ -179,6 +211,8 @@ export const perfil = (obj, { id, texto, livre }) => naFila(obj, async () => {
       ? await henrik(obj, `/v2/by-puuid/account/${rec.puuid}`)
       : await henrik(obj, `/v2/account/${encodeURIComponent(rec.nome)}/${encodeURIComponent(rec.tag)}`);
     const m = await henrik(obj, `/v3/by-puuid/mmr/${conta.region}/pc/${conta.puuid}`);
+    const recentes = await henrik(obj, `/v3/by-puuid/matches/${conta.region}/pc/${conta.puuid}?mode=competitive&size=10`)
+      .then((l) => resumoPartidas(l, conta.puuid)).catch((e) => { console.error('valorant partidas', e.message); return null; });
     const carta = conta.card;
     const cartaoImg = typeof carta === 'string' ? `https://media.valorant-api.com/playercards/${carta}/wideart.png` : carta?.wide;
     // Sem rank atual, usa o último rank conhecido, como no cargo.
@@ -187,7 +221,7 @@ export const perfil = (obj, { id, texto, livre }) => naFila(obj, async () => {
     const dados = {
       nome: conta.name, tag: conta.tag, regiao: conta.region, nivel: conta.account_level, cartaoImg,
       tier, rr: m?.current?.rr, variacao: m?.current?.last_change, posicao: m?.current?.leaderboard_placement,
-      pico: m?.peak?.tier, em: agora,
+      pico: m?.peak?.tier, recentes, em: agora,
     };
     await db.put(chave, dados);
     return { ok: true, dados: { ...dados, discord: rec.discord } };

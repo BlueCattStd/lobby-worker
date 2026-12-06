@@ -43,7 +43,7 @@ const nomeTier = (t, nomes) => {
   if (!t || !(t.id >= 3)) return null;
   const e = ELOS.find((x) => x[0] === nomes(t));
   const n = /\d+$/.exec(t.name ?? '')?.[0];
-  return e ? { chave: e[0], texto: `${e[3]} ${e[1]}${n ? ` ${n}` : ''}` } : null;
+  return e ? { chave: e[0], texto: `${e[1]}${n ? ` ${n}` : ''}` } : null;
 };
 
 // d: dados de valorant.perfil; vinculo: id do Discord, se a conta está vinculada.
@@ -59,6 +59,15 @@ export function cartao(d, nomes) {
   if (pico) campos.push({ name: 'Pico', value: pico.texto, inline: true });
   if (d.nivel != null) campos.push({ name: 'Nível', value: String(d.nivel), inline: true });
   if (d.regiao) campos.push({ name: 'Região', value: d.regiao.toUpperCase(), inline: true });
+  const r = d.recentes;
+  if (r) {
+    campos.push({ name: `Últimas ${r.jogos} ranqueadas`, value: `**${r.vitorias}V ${r.jogos - r.vitorias}D** · ${Math.round((r.vitorias / r.jogos) * 100)}% vitórias\n\`${r.forma}\``, inline: false });
+    campos.push({ name: 'K/D', value: r.kd.toFixed(2), inline: true });
+    if (r.acs != null) campos.push({ name: 'ACS', value: String(r.acs), inline: true });
+    if (r.adr != null) campos.push({ name: 'ADR', value: String(r.adr), inline: true });
+    if (r.hs != null) campos.push({ name: 'Headshot', value: `${r.hs}%`, inline: true });
+    if (r.agente) campos.push({ name: 'Agente mais jogado', value: `${r.agente} (${r.agenteJogos}x)`, inline: true });
+  }
   campos.push({ name: 'Discord', value: d.discord ? `<@${d.discord}>` : 'Não vinculado', inline: true });
   const embed = {
     color: atual ? CORES[atual.chave] : PADRAO,
