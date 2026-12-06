@@ -5,6 +5,8 @@ import { ticket, CARGO_MULHER } from './ticket.js';
 import * as lives from './lives.js';
 import * as valorant from './valorant.js';
 import { aplicarValorant, nomeDoElo } from './elos.js';
+import { eloDe } from './valorant.js';
+import { painelPerfil, formularioPerfil, cartao } from './perfil.js';
 
 const ELOS = {
   ferro: ['Ferro', '🌑', '1578616549277966436'],
@@ -89,6 +91,7 @@ export class Lobbies extends DurableObject {
   vincularValorant(d) { return valorant.vincular(this, d); }
   consultarValorant(id) { return valorant.consultar(this, id); }
   desvincularValorant(id) { return valorant.desvincular(this, id); }
+  perfilValorant(d) { return valorant.perfil(this, d); }
   cronValorant() { return valorant.cron(this); }
   painelValorant(metodo, rota, dados) { return valorant.painel(this, metodo, rota, dados); }
 
@@ -117,6 +120,23 @@ export class Lobbies extends DurableObject {
     return { content: `✅ Cadastro salvo! Seus cargos foram atualizados.${linhaValorant}${aviso}` };
   }
 
+  // Mini card: vem do formulário do painel ou do comando /perfil. Roda após a resposta imediata.
+  async perfil(i) {
+    const db = this.ctx.storage;
+    const user = i.member.user.id;
+    const campos = i.type === 5
+      ? Object.fromEntries(i.data.components.map(({ component: c }) => [c.custom_id, c.values?.[0] ?? c.value]))
+      : Object.fromEntries((i.data.options ?? []).map((o) => [o.name, o.value]));
+    const alvo = campos.jogador || null;
+    const texto = String(campos.riot ?? '').trim();
+    if (!alvo && !texto) return { content: 'Escolha alguém do servidor ou digite um Riot ID.' };
+    const liberado = (await db.get(`pcd:${user}`)) ?? 0;
+    if (liberado > Date.now()) return { content: `Calma! Tente de novo <t:${Math.ceil(liberado / 1000)}:R>.` };
+    await db.put(`pcd:${user}`, Date.now() + 15 * 1000);
+    const r = await this.objeto('valorant').perfilValorant({ id: alvo, texto, livre: (await db.get('perfil:livre')) ?? true });
+    return r.ok ? cartao(r.dados, (t) => eloDe(t)) : { content: r.erro };
+  }
+
   async confirmarDesvinculo(i) {
     const r = await this.objeto('valorant').desvincularValorant(i.member.user.id);
     const content = !r.vinculado ? 'Você não tem uma conta vinculada.'
@@ -139,6 +159,19 @@ export class Lobbies extends DurableObject {
     if (i.type === 2 && i.data.name === 'painel') return { resposta: painel() };
     if (i.type === 2 && i.data.name === 'cargos') return { resposta: painelCadastro() };
     const cargoLives = () => this.env.LOBBIES.get(this.env.LOBBIES.idFromName('lives')).cargoLives();
+    if (i.type === 2 && i.data.name === 'perfil-valorant-painel') {
+      if (!(BigInt(i.member.permissions) & ADMINISTRADOR)) return { resposta: privado('Só administradores podem criar o painel.') };
+      const canal = i.data.options.find((o) => o.name === 'canal').value;
+      const livre = i.data.options.find((o) => o.name === 'busca_livre')?.value ?? true;
+      const r = await this.discord('POST', `/channels/${canal}/messages`, painelPerfil(livre));
+      if (!r?.ok) {
+        console.error('painel perfil', r?.status, await r?.text());
+        return { resposta: privado('Não consegui publicar nesse canal. Confira as permissões do bot (ver canal, enviar mensagens e embeds).') };
+      }
+      await db.put('perfil:livre', livre);
+      return { resposta: privado(`Painel publicado em <#${canal}>.${livre ? '' : ' A busca está limitada a quem vinculou o Valorant.'}`) };
+    }
+    if (i.type === 3 && id === 'pf:abrir') return { resposta: formularioPerfil((await db.get('perfil:livre')) ?? true) };
     if (i.type === 3 && id === 'cad:abrir') {
       const [cargoDasLives, vinculo] = await Promise.all([cargoLives(), this.objeto('valorant').consultarValorant(user)]);
       return { resposta: formularioCadastro(cargos, cargoDasLives, vinculo ? `${vinculo.nome}#${vinculo.tag}` : '') };
@@ -262,6 +295,8 @@ const objetoValorant = (env) => env.LOBBIES.get(env.LOBBIES.idFromName('valorant
 
 // Respostas que podem passar de 3 segundos: o Discord recebe um "aguarde" na hora e a resposta final vem depois.
 const DIFERIDAS = [
+  [(i) => i.type === 5 && i.data.custom_id === 'pf:form', { type: 5, data: { flags: 64 } }, 'perfil'],
+  [(i) => i.type === 2 && i.data.name === 'perfil', (i) => ({ type: 5, data: { flags: i.data.options?.find((o) => o.name === 'privado')?.value ? 64 : 0 } }), 'perfil'],
   [(i) => i.type === 5 && i.data.custom_id === 'cad:form', { type: 5, data: { flags: 64 } }, 'cadastro'],
   [(i) => i.type === 3 && i.data.custom_id === 'val:confirmar', { type: 6 }, 'confirmarDesvinculo'],
 ];
@@ -295,6 +330,13 @@ export default {
         { name: 'cargos', description: 'Cria o painel de cadastro e cargos', default_member_permissions: '8', contexts: [0] },
         { name: 'live-teste', description: 'Publica um aviso de live de teste', default_member_permissions: '8', contexts: [0],
           options: [{ type: 5, name: 'marcar', description: 'Marcar como em um aviso real? (padrão: não)' }] },
+        { name: 'perfil-valorant-painel', description: 'Cria o painel de pesquisa de perfil do Valorant', default_member_permissions: '8', contexts: [0],
+          options: [{ type: 7, name: 'canal', description: 'Canal onde o painel fica', required: true, channel_types: [0, 5] },
+            { type: 5, name: 'busca_livre', description: 'Permitir digitar Riot ID de quem não vinculou? (padrão: sim)' }] },
+        { name: 'perfil', description: 'Mostra o mini card de Valorant de um jogador', contexts: [0],
+          options: [{ type: 6, name: 'jogador', description: 'Membro que vinculou o Valorant' },
+            { type: 3, name: 'riot', description: 'Ou um Riot ID (Nome#TAG)', max_length: 22 },
+            { type: 5, name: 'privado', description: 'Mostrar só para você? (padrão: não)' }] },
         { name: 'configurar', description: 'Define o canal onde os lobbies são anunciados', default_member_permissions: '8', contexts: [0],
           options: [{ type: 7, name: 'canal', description: 'Canal dos anúncios', required: true, channel_types: [0, 5] }] },
       ];
@@ -314,7 +356,7 @@ export default {
     const diferida = DIFERIDAS.find(([ehEsta]) => ehEsta(i));
     if (diferida) {
       ctx.waitUntil(concluir(i, env, diferida[2]));
-      return Response.json(diferida[1]);
+      return Response.json(typeof diferida[1] === 'function' ? diferida[1](i) : diferida[1]);
     }
     if (i.type === 2 && i.data.name === 'live-teste') return Response.json(await objetoLives(env).testarLive(i));
     const { resposta, extra } = await env.LOBBIES.get(env.LOBBIES.idFromName(i.guild_id)).tratar(i);

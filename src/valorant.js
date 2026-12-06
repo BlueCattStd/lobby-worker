@@ -31,7 +31,7 @@ const discord = (obj, metodo, caminho, corpo) => fetch((obj.env.DISCORD_API ?? D
 const TIERS = { iron: 'ferro', bronze: 'bronze', silver: 'prata', gold: 'ouro', platinum: 'platina', diamond: 'diamante', ascendant: 'ascendente', immortal: 'imortal', radiant: 'radiante' };
 
 // Ids dos tiers: 3 a 5 Ferro, de três em três até Imortal (24 a 26) e 27 Radiante.
-function eloDe(tier) {
+export function eloDe(tier) {
   const porNome = TIERS[tier?.name?.toLowerCase().split(' ')[0]];
   if (porNome) return porNome;
   return tier?.id >= 3 ? ELOS[Math.min(Math.floor((tier.id - 3) / 3), 8)][0] : null;
@@ -148,6 +148,52 @@ export const cron = (obj) => naFila(obj, async () => {
       rec.proximo = Date.now() + (rec.falhas >= 5 ? DIA : 3600 * 1000);
       await obj.ctx.storage.put(`v:${rec.discord}`, rec);
     }
+  }
+});
+
+const CACHE_PERFIL = 10 * 60 * 1000;
+
+// Dados do mini card. Contas vinculadas usam o puuid salvo; as outras são buscadas pelo Riot ID.
+export const perfil = (obj, { id, texto, livre }) => naFila(obj, async () => {
+  const db = obj.ctx.storage;
+  let rec;
+  if (id) {
+    rec = await db.get(`v:${id}`);
+    if (!rec) return { ok: false, erro: 'Essa pessoa ainda não vinculou o Valorant.' };
+  } else {
+    const riot = lerRiotId(texto);
+    if (!riot) return { ok: false, erro: 'Riot ID inválido. Use o formato Nome#TAG.' };
+    const igual = (a, b) => a.toLowerCase() === b.toLowerCase();
+    rec = [...(await db.list({ prefix: 'v:' })).values()].find((r) => igual(r.nome, riot.nome) && igual(r.tag, riot.tag));
+    if (!rec) {
+      if (!livre) return { ok: false, erro: 'Só dá para pesquisar quem vinculou o Valorant no servidor.' };
+      rec = { nome: riot.nome, tag: riot.tag };
+    }
+  }
+  const chave = `pf:${rec.nome.toLowerCase()}#${rec.tag.toLowerCase()}`;
+  const guardado = await db.get(chave);
+  const agora = Date.now();
+  if (guardado && agora - guardado.em < CACHE_PERFIL) return { ok: true, dados: { ...guardado, discord: rec.discord } };
+  try {
+    const conta = rec.puuid
+      ? await henrik(obj, `/v2/by-puuid/account/${rec.puuid}`)
+      : await henrik(obj, `/v2/account/${encodeURIComponent(rec.nome)}/${encodeURIComponent(rec.tag)}`);
+    const m = await henrik(obj, `/v3/by-puuid/mmr/${conta.region}/pc/${conta.puuid}`);
+    const carta = conta.card;
+    const cartaoImg = typeof carta === 'string' ? `https://media.valorant-api.com/playercards/${carta}/wideart.png` : carta?.wide;
+    // Sem rank atual, usa o último rank conhecido, como no cargo.
+    let tier = m?.current?.tier;
+    if (!(tier?.id >= 3)) tier = [...(m?.seasonal ?? [])].reverse().map((t) => t.end_tier).find((t) => t?.id >= 3) ?? tier;
+    const dados = {
+      nome: conta.name, tag: conta.tag, regiao: conta.region, nivel: conta.account_level, cartaoImg,
+      tier, rr: m?.current?.rr, variacao: m?.current?.last_change, posicao: m?.current?.leaderboard_placement,
+      pico: m?.peak?.tier, em: agora,
+    };
+    await db.put(chave, dados);
+    return { ok: true, dados: { ...dados, discord: rec.discord } };
+  } catch (e) {
+    console.error('valorant perfil', e.message);
+    return { ok: false, erro: mensagemErro(e) };
   }
 });
 
