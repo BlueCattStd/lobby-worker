@@ -1,0 +1,167 @@
+// Vínculo com o Valorant: lê o rank pela API da HenrikDev e mantém os cargos de elo.
+import { ELOS, aplicarValorant, removerValorant } from './elos.js';
+
+const HENRIK = 'https://api.henrikdev.xyz/valorant';
+const DISCORD = 'https://discord.com/api/v10';
+const DIA = 24 * 3600 * 1000;
+const LOTE = 6; // contas por minuto: cada uma custa até 2 dos 30 pedidos por minuto da chave básica
+const ESPERA_VINCULO = 60 * 1000;
+const ESPERA_ATUALIZAR = 10 * 60 * 1000;
+
+// Uma tarefa por vez, para os pedidos não passarem do limite da API.
+function naFila(obj, tarefa) {
+  const proxima = (obj.fila ?? Promise.resolve()).then(tarefa);
+  obj.fila = proxima.catch((e) => console.error('valorant', e.message));
+  return proxima;
+}
+
+async function henrik(obj, caminho) {
+  if (!obj.env.HENRIK_API_KEY) throw Object.assign(new Error('falta o secret HENRIK_API_KEY'), { status: 500, config: true });
+  const r = await fetch((obj.env.HENRIK_API ?? HENRIK) + caminho, { headers: { authorization: obj.env.HENRIK_API_KEY } });
+  if (!r.ok) throw Object.assign(new Error(`HenrikDev ${r.status}`), { status: r.status });
+  return (await r.json()).data;
+}
+
+const discord = (obj, metodo, caminho, corpo) => fetch((obj.env.DISCORD_API ?? DISCORD) + caminho, {
+  method: metodo,
+  headers: { authorization: `Bot ${obj.env.DISCORD_TOKEN}`, 'content-type': 'application/json' },
+  body: corpo && JSON.stringify(corpo),
+}).catch(() => null);
+
+const TIERS = { iron: 'ferro', bronze: 'bronze', silver: 'prata', gold: 'ouro', platinum: 'platina', diamond: 'diamante', ascendant: 'ascendente', immortal: 'imortal', radiant: 'radiante' };
+
+// Ids dos tiers: 3 a 5 Ferro, de três em três até Imortal (24 a 26) e 27 Radiante.
+function eloDe(tier) {
+  const porNome = TIERS[tier?.name?.toLowerCase().split(' ')[0]];
+  if (porNome) return porNome;
+  return tier?.id >= 3 ? ELOS[Math.min(Math.floor((tier.id - 3) / 3), 8)][0] : null;
+}
+
+// Rank atual; sem rank, o último ato em que a conta teve um.
+function descobrirElo(m) {
+  const atual = eloDe(m?.current?.tier);
+  if (atual) return atual;
+  for (const t of [...(m?.seasonal ?? [])].reverse()) {
+    const e = eloDe(t.end_tier);
+    if (e) return e;
+  }
+  return null;
+}
+
+export function lerRiotId(texto) {
+  const m = /^(.{3,16})#([A-Za-z0-9]{3,5})$/u.exec(String(texto ?? '').trim());
+  return m && { nome: m[1].trim(), tag: m[2] };
+}
+
+function mensagemErro(e) {
+  if (e.status === 404) return 'Não encontrei essa conta. Confira o nome e a tag (Nome#TAG).';
+  if (e.status === 429) return 'Muitas consultas agora. Tente de novo em um minuto.';
+  if (e.config || e.status === 401 || e.status === 403) return 'A consulta ao Valorant não está configurada direito. Avise a moderação.';
+  return 'Não consegui consultar o Valorant agora. Tente mais tarde.';
+}
+
+const consultarElo = async (obj, rec) => descobrirElo(await henrik(obj, `/v3/by-puuid/mmr/${rec.region}/pc/${rec.puuid}`));
+
+async function atualizarRegistro(obj, rec) {
+  rec.elo = (await consultarElo(obj, rec)) ?? rec.elo;
+  rec.verificado = Date.now();
+  rec.proximo = rec.verificado + DIA;
+  rec.falhas = 0;
+  await obj.ctx.storage.put(`v:${rec.discord}`, rec);
+}
+
+// Aplica uma mudança de cargos no membro. Devolve 'ok', 'igual', 'saiu' ou 'erro'.
+async function ajustarCargos(obj, rec, funcao) {
+  const g = await discord(obj, 'GET', `/guilds/${rec.guild}/members/${rec.discord}`);
+  if (g?.status === 404) return 'saiu';
+  if (!g?.ok) return 'erro';
+  const { roles } = await g.json();
+  const novos = funcao(roles);
+  if (novos.length === roles.length && novos.every((c) => roles.includes(c))) return 'igual';
+  const r = await discord(obj, 'PATCH', `/guilds/${rec.guild}/members/${rec.discord}`, { roles: novos });
+  if (!r?.ok) console.error('valorant cargos', r?.status);
+  return r?.ok ? 'ok' : 'erro';
+}
+
+const apagar = (obj, rec) => obj.ctx.storage.delete([`v:${rec.discord}`, `riot:${rec.puuid}`]);
+
+export const consultar = (obj, id) => obj.ctx.storage.get(`v:${id}`);
+
+export const vincular = (obj, { discord: id, guild, usuario, texto }) => naFila(obj, async () => {
+  const db = obj.ctx.storage;
+  const riot = lerRiotId(texto);
+  if (!riot) return { ok: false, erro: 'Riot ID inválido. Use o formato Nome#TAG, como aparece no jogo.' };
+  const atual = await db.get(`v:${id}`);
+  const agora = Date.now();
+  const mesma = atual && atual.nome.toLowerCase() === riot.nome.toLowerCase() && atual.tag.toLowerCase() === riot.tag.toLowerCase();
+
+  if (mesma) {
+    if (agora - (atual.verificado ?? 0) >= ESPERA_ATUALIZAR) {
+      try { await atualizarRegistro(obj, atual); } catch (e) { console.error('valorant', e.message); return { ok: false, erro: mensagemErro(e) }; }
+    }
+    return { ok: true, elo: atual.elo, nome: atual.nome, tag: atual.tag };
+  }
+
+  if (((await db.get(`espera:${id}`)) ?? 0) > agora) return { ok: false, erro: 'Aguarde um minuto antes de vincular de novo.' };
+  await db.put(`espera:${id}`, agora + ESPERA_VINCULO);
+  try {
+    const c = await henrik(obj, `/v2/account/${encodeURIComponent(riot.nome)}/${encodeURIComponent(riot.tag)}`);
+    const dono = await db.get(`riot:${c.puuid}`);
+    if (dono && dono !== id) return { ok: false, erro: 'Essa conta já está vinculada a outra pessoa. Se for sua, chame a moderação.' };
+    const rec = { discord: id, guild, usuario, nome: c.name, tag: c.tag, puuid: c.puuid, region: c.region, elo: null, falhas: 0 };
+    rec.elo = await consultarElo(obj, rec);
+    rec.verificado = agora;
+    rec.proximo = agora + DIA;
+    if (atual) await db.delete(`riot:${atual.puuid}`);
+    await db.put({ [`v:${id}`]: rec, [`riot:${rec.puuid}`]: id });
+    return { ok: true, elo: rec.elo, nome: rec.nome, tag: rec.tag };
+  } catch (e) {
+    console.error('valorant', e.message);
+    return { ok: false, erro: mensagemErro(e) };
+  }
+});
+
+export const desvincular = (obj, id) => naFila(obj, async () => {
+  const rec = await obj.ctx.storage.get(`v:${id}`);
+  if (!rec) return { vinculado: false };
+  const r = await ajustarCargos(obj, rec, removerValorant);
+  if (r === 'erro') return { vinculado: true, ok: false }; // mantém o vínculo para tentar de novo
+  await apagar(obj, rec);
+  return { vinculado: true, ok: true };
+});
+
+// A cada minuto atualiza algumas contas; cada conta é conferida uma vez por dia.
+export const cron = (obj) => naFila(obj, async () => {
+  const agora = Date.now();
+  const contas = [...(await obj.ctx.storage.list({ prefix: 'v:' })).values()]
+    .filter((r) => (r.proximo ?? 0) <= agora).sort((a, b) => (a.proximo ?? 0) - (b.proximo ?? 0)).slice(0, LOTE);
+  for (const rec of contas) {
+    try {
+      await atualizarRegistro(obj, rec);
+      const r = await ajustarCargos(obj, rec, (cargos) => aplicarValorant(cargos, rec.elo));
+      if (r === 'saiu') await apagar(obj, rec);
+      else if (r === 'erro') { rec.proximo = Date.now() + 3600 * 1000; await obj.ctx.storage.put(`v:${rec.discord}`, rec); }
+    } catch (e) {
+      console.error('valorant cron', rec.nome, e.message);
+      if (e.status === 429) break;
+      rec.falhas = (rec.falhas ?? 0) + 1;
+      rec.proximo = Date.now() + (rec.falhas >= 5 ? DIA : 3600 * 1000);
+      await obj.ctx.storage.put(`v:${rec.discord}`, rec);
+    }
+  }
+});
+
+// Rotas do painel /admin.
+export const painel = async (obj, metodo, rota, d) => {
+  const lista = async () => [...(await obj.ctx.storage.list({ prefix: 'v:' })).values()]
+    .map((r) => ({ discord: r.discord, usuario: r.usuario, riot: `${r.nome}#${r.tag}`, elo: r.elo, verificado: r.verificado }))
+    .sort((a, b) => a.riot.localeCompare(b.riot));
+  if (metodo === 'GET' && rota === '') return { status: 200, corpo: { vinculos: await lista() } };
+  if (metodo === 'POST' && rota === '/remover') {
+    if (!/^\d{17,20}$/.test(d?.discord)) return { status: 400, corpo: { erro: 'Pessoa inválida.' } };
+    const r = await desvincular(obj, d.discord);
+    if (r.vinculado && !r.ok) return { status: 502, corpo: { erro: 'Não consegui remover os cargos. Confira as permissões do bot.' } };
+    return { status: 200, corpo: { vinculos: await lista() } };
+  }
+  return { status: 404, corpo: { erro: 'Não encontrado.' } };
+};

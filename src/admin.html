@@ -71,6 +71,11 @@ form+h2{margin-top:28px}.streamer{background:#2b2d31;border-radius:8px;padding:1
 <h2 style="margin-top:28px">Streamers</h2>
 <div id="streamers"></div>
 </section>
+<section data-ferramenta="Valorant">
+<h2>Contas vinculadas</h2>
+<small>Quem informou o Riot ID no cadastro. O elo é conferido a cada 24 horas.</small>
+<div id="vinculos" style="margin-top:12px"></div>
+</section>
 </div>
 </div>
 <div id="status" role="status"></div>
@@ -92,6 +97,7 @@ $('login').onsubmit = async (e) => {
     $('lCanal').replaceChildren(new Option('Escolha um canal', ''), ...canais.map((c) => new Option(c.nome, c.id)));
     $('login').hidden = true; $('painel').hidden = false; aviso(''); previa();
     lives().catch((x) => aviso(x.message));
+    vinculos().catch((x) => aviso(x.message));
   } catch (x) { aviso(x.message); }
 };
 function previa() {
@@ -149,6 +155,25 @@ $('form').onsubmit = async (e) => {
   } catch (x) { aviso(x.message); }
   $('enviar').disabled = false;
 };
+
+// --- Valorant ---
+const ELOS_NOME = { ferro: 'Ferro', bronze: 'Bronze', prata: 'Prata', ouro: 'Ouro', platina: 'Platina', diamante: 'Diamante', ascendente: 'Ascendente', imortal: 'Imortal', radiante: 'Radiante' };
+function desenharVinculos(d) {
+  $('vinculos').replaceChildren(...(d.vinculos.length ? d.vinculos.map((v) => {
+    const caixa = elemento('div', '', 'streamer');
+    caixa.append(elemento('strong', v.riot + ' · ' + (ELOS_NOME[v.elo] ?? 'sem rank')), elemento('div', 'Discord: ' + (v.usuario ?? '') + ' (' + v.discord + ')'));
+    const b = elemento('button', 'Desvincular'); b.type = 'button';
+    b.onclick = async () => {
+      if (!confirm('Desvincular ' + v.riot + '? Os cargos de elo e Valorant dessa pessoa serão removidos.')) return;
+      b.disabled = true; aviso('Aguarde...');
+      try { desenharVinculos(await chamar('valorant/remover', { method: 'POST', body: JSON.stringify({ discord: v.discord }) })); aviso('Pronto.'); }
+      catch (x) { aviso(x.message); b.disabled = false; }
+    };
+    caixa.append(b);
+    return caixa;
+  }) : [elemento('p', 'Ninguém vinculou o Valorant ainda.')]));
+}
+async function vinculos() { desenharVinculos(await chamar('valorant')); }
 
 // --- Lives ---
 function elemento(tag, texto, classe) { const e = document.createElement(tag); e.textContent = texto; if (classe) e.className = classe; return e; }

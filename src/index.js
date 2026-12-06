@@ -3,6 +3,8 @@ import { painelCadastro, formularioCadastro, calcularCargos } from './cadastro.j
 import { admin } from './admin.js';
 import { ticket, CARGO_MULHER } from './ticket.js';
 import * as lives from './lives.js';
+import * as valorant from './valorant.js';
+import { aplicarValorant, nomeDoElo } from './elos.js';
 
 const ELOS = {
   ferro: ['Ferro', '🌑', '1578616549277966436'],
@@ -82,6 +84,47 @@ export class Lobbies extends DurableObject {
   eventoLive(...args) { this.ctx.waitUntil(lives.evento(this, ...args)); }
   avisoRevogado(...args) { this.ctx.waitUntil(lives.revogado(this, ...args)); }
 
+  // Valorant: também usa um objeto próprio, chamado 'valorant'.
+  objeto(nome) { return this.env.LOBBIES.get(this.env.LOBBIES.idFromName(nome)); }
+  vincularValorant(d) { return valorant.vincular(this, d); }
+  consultarValorant(id) { return valorant.consultar(this, id); }
+  desvincularValorant(id) { return valorant.desvincular(this, id); }
+  cronValorant() { return valorant.cron(this); }
+  painelValorant(metodo, rota, dados) { return valorant.painel(this, metodo, rota, dados); }
+
+  // Salva o cadastro e, se houver Riot ID, vincula a conta. Pode demorar: roda após a resposta imediata.
+  async cadastro(i) {
+    const user = i.member.user.id;
+    const respostas = Object.fromEntries(i.data.components.map(({ component: c }) => [c.custom_id, c.values ?? c.value]));
+    const conta = this.objeto('valorant');
+    let roles = calcularCargos(i.member.roles, respostas, await this.objeto('lives').cargoLives());
+    const texto = String(respostas.riot ?? '').trim();
+    let aviso = '';
+    if (texto) {
+      const usuario = i.member.nick || i.member.user.global_name || i.member.user.username;
+      const r = await conta.vincularValorant({ discord: user, guild: i.guild_id, usuario, texto });
+      if (!r.ok) aviso = `\n⚠️ Não vinculei o Valorant: ${r.erro}`;
+    }
+    const vinculo = await conta.consultarValorant(user);
+    if (vinculo) roles = aplicarValorant(roles, vinculo.elo);
+    const r = await this.discord('PATCH', `/guilds/${i.guild_id}/members/${user}`, { roles });
+    if (!r?.ok) {
+      console.error('cadastro', r?.status, await r?.text());
+      return { content: 'Não consegui atualizar seus cargos. Um administrador precisa conferir a permissão e a posição do cargo do bot.' };
+    }
+    const elo = vinculo && nomeDoElo(vinculo.elo);
+    const linhaValorant = vinculo ? `\n🎮 Valorant vinculado: **${vinculo.nome}#${vinculo.tag}** (${elo ? `elo ${elo}` : 'ainda sem rank; o bot atualiza sozinho'}).` : '';
+    return { content: `✅ Cadastro salvo! Seus cargos foram atualizados.${linhaValorant}${aviso}` };
+  }
+
+  async confirmarDesvinculo(i) {
+    const r = await this.objeto('valorant').desvincularValorant(i.member.user.id);
+    const content = !r.vinculado ? 'Você não tem uma conta vinculada.'
+      : r.ok ? '✅ Conta desvinculada. Removi seu elo e o cargo Valorant. O resto do cadastro continua.'
+        : 'Não consegui remover seus cargos. Um administrador precisa conferir a permissão e a posição do cargo do bot.';
+    return { content, components: [] };
+  }
+
   async tratar(i) {
     const db = this.ctx.storage;
     const user = i.member.user.id;
@@ -96,20 +139,21 @@ export class Lobbies extends DurableObject {
     if (i.type === 2 && i.data.name === 'painel') return { resposta: painel() };
     if (i.type === 2 && i.data.name === 'cargos') return { resposta: painelCadastro() };
     const cargoLives = () => this.env.LOBBIES.get(this.env.LOBBIES.idFromName('lives')).cargoLives();
-    if (i.type === 3 && id === 'cad:abrir') return { resposta: formularioCadastro(cargos, await cargoLives()) };
+    if (i.type === 3 && id === 'cad:abrir') {
+      const [cargoDasLives, vinculo] = await Promise.all([cargoLives(), this.objeto('valorant').consultarValorant(user)]);
+      return { resposta: formularioCadastro(cargos, cargoDasLives, vinculo ? `${vinculo.nome}#${vinculo.tag}` : '') };
+    }
 
     if (i.type === 3 && id.startsWith('tk:')) return { resposta: await ticket(this, i) };
 
-    if (i.type === 5 && id === 'cad:form') {
-      const respostas = Object.fromEntries(i.data.components.map(({ component: c }) => [c.custom_id, c.values]));
-      const roles = calcularCargos(cargos, respostas, await cargoLives());
-      const r = await this.discord('PATCH', `/guilds/${i.guild_id}/members/${user}`, { roles });
-      if (!r?.ok) {
-        console.error('cadastro', r?.status, await r?.text());
-        return { resposta: privado('Não consegui atualizar seus cargos. Um administrador precisa conferir a permissão e a posição do cargo do bot.') };
-      }
-      return { resposta: privado('✅ Cadastro salvo! Seus cargos foram atualizados.') };
+    if (i.type === 3 && id === 'val:desvincular') {
+      const vinculo = await this.objeto('valorant').consultarValorant(user);
+      if (!vinculo) return { resposta: privado('Você não tem uma conta do Valorant vinculada.') };
+      const r = privado(`Desvincular **${vinculo.nome}#${vinculo.tag}**? Isso remove seu elo e o cargo Valorant. O resto do cadastro (idade, outros jogos e avisos) continua.`);
+      r.data.components = [linha(botao('val:confirmar', 'Desvincular', 4), botao('val:cancelar', 'Cancelar', 2))];
+      return { resposta: r };
     }
+    if (i.type === 3 && id === 'val:cancelar') return { resposta: { type: 7, data: { content: 'Tudo certo, nada foi alterado.', components: [] } } };
 
     if (i.type === 2 && i.data.name === 'configurar') {
       if (!(BigInt(i.member.permissions) & ADMINISTRADOR)) return { resposta: privado('Só administradores podem configurar.') };
@@ -214,12 +258,33 @@ async function assinaturaValida(req, corpo, chavePublica) {
 }
 
 const objetoLives = (env) => env.LOBBIES.get(env.LOBBIES.idFromName('lives'));
+const objetoValorant = (env) => env.LOBBIES.get(env.LOBBIES.idFromName('valorant'));
+
+// Respostas que podem passar de 3 segundos: o Discord recebe um "aguarde" na hora e a resposta final vem depois.
+const DIFERIDAS = [
+  [(i) => i.type === 5 && i.data.custom_id === 'cad:form', { type: 5, data: { flags: 64 } }, 'cadastro'],
+  [(i) => i.type === 3 && i.data.custom_id === 'val:confirmar', { type: 6 }, 'confirmarDesvinculo'],
+];
+
+async function concluir(i, env, metodo) {
+  let corpo;
+  try {
+    corpo = await env.LOBBIES.get(env.LOBBIES.idFromName(i.guild_id))[metodo](i);
+  } catch (e) {
+    console.error(metodo, e.message);
+    corpo = { content: 'Algo deu errado. Tente de novo em instantes.', components: [] };
+  }
+  const r = await fetch(`${env.DISCORD_API ?? API}/webhooks/${i.application_id}/${i.token}/messages/@original`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo),
+  });
+  if (!r.ok) console.error(metodo, 'resposta', r.status, await r.text());
+}
 
 export default {
   async scheduled(_evento, env) {
-    await objetoLives(env).cronLives();
+    await Promise.allSettled([objetoLives(env).cronLives(), objetoValorant(env).cronValorant()]);
   },
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     if (new URL(req.url).pathname.startsWith('/webhooks/')) return lives.webhook(req, env, () => objetoLives(env));
     if (new URL(req.url).pathname.startsWith('/admin')) return admin(req, env);
     // Abrir /registrar no navegador cria os comandos (repetir não duplica).
@@ -246,6 +311,11 @@ export default {
     const i = JSON.parse(corpo);
     if (i.type === 1) return Response.json({ type: 1 });
     if (!i.guild_id) return Response.json(privado('Use dentro do servidor.'));
+    const diferida = DIFERIDAS.find(([ehEsta]) => ehEsta(i));
+    if (diferida) {
+      ctx.waitUntil(concluir(i, env, diferida[2]));
+      return Response.json(diferida[1]);
+    }
     if (i.type === 2 && i.data.name === 'live-teste') return Response.json(await objetoLives(env).testarLive(i));
     const { resposta, extra } = await env.LOBBIES.get(env.LOBBIES.idFromName(i.guild_id)).tratar(i);
     if (!extra) return Response.json(resposta);
