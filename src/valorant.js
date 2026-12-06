@@ -202,7 +202,7 @@ export const perfil = (obj, { id, texto, livre }) => naFila(obj, async () => {
       rec = { nome: riot.nome, tag: riot.tag };
     }
   }
-  const chave = `pf:${rec.nome.toLowerCase()}#${rec.tag.toLowerCase()}`;
+  const chave = `pf2:${rec.nome.toLowerCase()}#${rec.tag.toLowerCase()}`;
   const guardado = await db.get(chave);
   const agora = Date.now();
   if (guardado && agora - guardado.em < CACHE_PERFIL) return { ok: true, dados: { ...guardado, discord: rec.discord } };
