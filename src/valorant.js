@@ -166,7 +166,7 @@ function resumoPartidas(lista, puuid) {
     t.abates += st.kills ?? 0; t.mortes += st.deaths ?? 0; t.assist += st.assists ?? 0; t.score += st.score ?? 0;
     t.dano += st.damage?.dealt ?? st.damage_made ?? 0;
     t.cab += st.headshots ?? 0; t.corpo += st.bodyshots ?? 0; t.perna += st.legshots ?? 0;
-    t.rodadas += p.metadata?.rounds_played ?? (p.rounds?.length ?? 0);
+    t.rodadas += p.metadata?.rounds_played ?? p.rounds?.length ?? (p.teams ?? []).reduce?.((a, x) => a + (x.rounds?.won ?? 0), 0) ?? 0;
     const ag = eu.agent?.name ?? eu.character;
     if (ag) t.agentes[ag] = (t.agentes[ag] ?? 0) + 1;
   }
@@ -202,7 +202,7 @@ export const perfil = (obj, { id, texto, livre }) => naFila(obj, async () => {
       rec = { nome: riot.nome, tag: riot.tag };
     }
   }
-  const chave = `pf2:${rec.nome.toLowerCase()}#${rec.tag.toLowerCase()}`;
+  const chave = `pf3:${rec.nome.toLowerCase()}#${rec.tag.toLowerCase()}`;
   const guardado = await db.get(chave);
   const agora = Date.now();
   if (guardado && agora - guardado.em < CACHE_PERFIL) return { ok: true, dados: { ...guardado, discord: rec.discord } };
@@ -211,8 +211,8 @@ export const perfil = (obj, { id, texto, livre }) => naFila(obj, async () => {
       ? await henrik(obj, `/v2/by-puuid/account/${rec.puuid}`)
       : await henrik(obj, `/v2/account/${encodeURIComponent(rec.nome)}/${encodeURIComponent(rec.tag)}`);
     const m = await henrik(obj, `/v3/by-puuid/mmr/${conta.region}/pc/${conta.puuid}`);
-    const recentes = await henrik(obj, `/v3/by-puuid/matches/${conta.region}/pc/${conta.puuid}?mode=competitive&size=10`)
-      .then((l) => resumoPartidas(l, conta.puuid)).catch((e) => { console.error('valorant partidas', e.message); return null; });
+    const recentes = await henrik(obj, `/v4/by-puuid/matches/${conta.region}/pc/${conta.puuid}?mode=competitive&size=10`)
+      .then((l) => resumoPartidas(l, conta.puuid)).catch((e) => { console.error('valorant partidas', e.status, e.message); return null; });
     const carta = conta.card;
     const cartaoImg = typeof carta === 'string' ? `https://media.valorant-api.com/playercards/${carta}/wideart.png` : carta?.wide;
     // Sem rank atual, usa o último rank conhecido, como no cargo.
