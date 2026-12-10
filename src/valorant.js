@@ -250,7 +250,12 @@ async function atualizarSemanais(obj) {
     const primeiros = new Set(['kd1', 'subiu1', 'vitorias1'].map((k) => novo[k]).filter(Boolean));
     const removidos = new Set(estado.removidos ?? []);
     for (const quem of primeiros) {
-      if (!removidos.has(quem) && await mexerCargo(obj, guild, quem, CARGO_SUBSTITUIDO, false)) removidos.add(quem);
+      if (removidos.has(quem)) continue;
+      const g = await discord(obj, 'GET', `/guilds/${guild}/members/${quem}`);
+      if (!g?.ok) continue;
+      // Só retira (e depois devolve) quem realmente tem o cargo.
+      if (!(await g.json()).roles.includes(CARGO_SUBSTITUIDO)) continue;
+      if (await mexerCargo(obj, guild, quem, CARGO_SUBSTITUIDO, false)) removidos.add(quem);
     }
     for (const quem of [...removidos]) {
       if (!primeiros.has(quem) && await mexerCargo(obj, guild, quem, CARGO_SUBSTITUIDO, true)) removidos.delete(quem);
