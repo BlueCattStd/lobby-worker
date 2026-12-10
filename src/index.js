@@ -114,6 +114,33 @@ export class Lobbies extends DurableObject {
   cronValorant() { return valorant.cron(this); }
   painelValorant(metodo, rota, dados) { return valorant.painel(this, metodo, rota, dados); }
 
+  // Mini card do Valorant: vem do modal do painel (pf:form) ou do comando /perfil. Roda após a resposta imediata.
+  async perfil(i) {
+    const db = this.ctx.storage;
+    const user = i.member?.user?.id ?? i.user?.id;
+    const aviso = (content) => ({ content, components: [] });
+    const agora = Date.now();
+    if (agora - ((await db.get(`pcd:${user}`)) ?? 0) < 15000) return aviso('Calma! Espere alguns segundos para pesquisar de novo.');
+    await db.put(`pcd:${user}`, agora);
+    let id, texto, efemero = true;
+    if (i.type === 5) {
+      const v = Object.fromEntries((i.data.components ?? []).map(({ component: c }) => [c.custom_id, c.values ?? c.value]));
+      id = v.jogador?.[0];
+      texto = String(v.riot ?? '').trim();
+    } else {
+      const o = Object.fromEntries((i.data.options ?? []).map((x) => [x.name, x.value]));
+      id = o.jogador; texto = String(o.riot ?? '').trim(); efemero = !!o.privado;
+    }
+    if (!id && !texto) {
+      if (i.type === 2) id = user;
+      else return aviso('Escolha um jogador do servidor ou digite um Riot ID (Nome#TAG).');
+    }
+    const livre = (await db.get('perfil:livre')) ?? true;
+    const r = await this.objeto('valorant').perfilValorant({ id: id || undefined, texto: id ? undefined : texto, livre });
+    if (!r?.ok) return aviso(r?.erro ?? 'Não consegui buscar esse perfil agora.');
+    return { ...cartaoV2(r.dados, eloDe, { efemero }), alternativa: cartao(r.dados, eloDe) };
+  }
+
   // Salva o cadastro e, se houver Riot ID, vincula a conta. Pode demorar: roda após a resposta imediata.
   async cadastro(i) {
     const user = i.member.user.id;
