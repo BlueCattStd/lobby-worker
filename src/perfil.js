@@ -21,11 +21,14 @@ export function painelPerfil(livre) {
         '3. O card aparece só para você.',
         '',
         livre
-          ? '-# Quem não vinculou a conta aparece só se você digitar o Riot ID. Para vincular a sua, use o painel de cadastro.'
-          : '-# Só aparecem jogadores que vincularam a conta no painel de cadastro.',
+          ? '-# Quem não vinculou a conta aparece só se você digitar o Riot ID. Para vincular a sua, clique em **Fazer meu cadastro**.'
+          : '-# Só aparecem jogadores que vincularam a conta. Para vincular a sua, clique em **Fazer meu cadastro**.',
       ].join('\n'),
     }],
-    components: [linha({ type: 2, style: 1, custom_id: 'pf:abrir', label: 'Pesquisar perfil', emoji: { name: '🔎' } })],
+    components: [linha(
+      { type: 2, style: 1, custom_id: 'pf:abrir', label: 'Pesquisar perfil', emoji: { name: '🔎' } },
+      { type: 2, style: 2, custom_id: 'cad:abrir', label: 'Fazer meu cadastro', emoji: { name: '📝' } },
+    )],
   };
 }
 
