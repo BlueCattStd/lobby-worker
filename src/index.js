@@ -30,8 +30,8 @@ const linha = (...components) => ({ type: 1, components });
 const botao = (custom_id, label, style) => ({ type: 2, custom_id, label, style });
 
 const painel = () => ({ type: 4, data: {
-  embeds: [{ color: 0xff4655, title: '🎮 Falta gente no lobby?', description: 'Clique no botão, responda o formulário e o seu anúncio será publicado.' }],
-  components: [linha(botao('lfg:abrir', 'Preciso de pessoas para completar', 4))],
+  embeds: [{ color: 0xff4655, title: '🎮 Falta gente no lobby?', description: 'Clique no botão, responda o formulário e o seu anúncio será publicado.\n\n-# Para aparecer nos lobbies com o seu elo, faça o cadastro e vincule o seu Valorant.' }],
+  components: [linha(botao('lfg:abrir', 'Preciso de pessoas para completar', 4), { ...botao('cad:abrir', 'Fazer meu cadastro', 2), emoji: { name: '📝' } })],
 } });
 
 function formulario() {
