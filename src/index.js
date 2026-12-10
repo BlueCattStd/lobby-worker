@@ -57,6 +57,9 @@ function formulario() {
 }
 
 // Anúncio do lobby no formato de cartão. marcar: texto com as menções dos elos (só na publicação inicial).
+// Cargo geral do Valorant: também é marcado, para chamar quem ainda não tem cargo de elo.
+const CARGO_VALORANT = '1577861665129766912';
+
 const MODOS = {
   competitivo: '🏆 Competitivo', semclassificacao: '🎯 Sem Classificação', frenetico: '⚡ Frenético',
 };
@@ -91,7 +94,7 @@ function anuncio(l, encerrado, marcar) {
     { type: 10, content: `### Quem pode entrar\n${publico}${encerrado ? '' : `\n### Expira\n<t:${Math.floor(l.expira / 1000)}:R>`}` },
   ];
   if (!encerrado) {
-    itens.push({ type: 14, divider: true, spacing: 1 }, { type: 10, content: '-# Clique em Entrar para receber o código do grupo' });
+    itens.push({ type: 14, divider: true, spacing: 1 }, { type: 10, content: '-# Clique em Entrar para receber o código do grupo. Sem cargo de elo? O Entrar também mostra como verificar.' });
     itens.push(linha({ ...botao(`lfg:entrar:${l.id}`, 'Entrar no lobby', 3), emoji: { name: '🎮' } }, { ...botao(`lfg:fechar:${l.id}`, 'Encerrar', 2), emoji: { name: '🔒' } }));
   }
   return {
@@ -326,7 +329,7 @@ export class Lobbies extends DurableObject {
         return { resposta: privado(`Você marcou os elos há pouco. Tente de novo <t:${Math.ceil(liberado / 1000)}:R>.`) };
       // Salva antes de publicar para impedir dois envios ao mesmo tempo.
       await db.put({ [`lobby:${l.id}`]: l, [`dono:${user}`]: l.id });
-      const marcar = l.elos.map((e) => ELOS[e][2]);
+      const marcar = [...new Set([...l.elos.map((e) => ELOS[e][2]), CARGO_VALORANT])];
       await db.put(`espera:${user}`, Date.now() + ESPERA);
       const r = await this.discord('POST', `/channels/${canal}/messages`, {
         ...anuncio(l, undefined, marcar.map((cargo) => `<@&${cargo}>`).join(' ')),
@@ -366,6 +369,12 @@ export class Lobbies extends DurableObject {
       if (user === l.dono) return { resposta: privado('Esse lobby é seu.') };
       const codigo = `Código do grupo: \`${l.codigo}\``;
       if (l.entraram.includes(user)) return { resposta: privado(codigo) };
+      if (!Object.values(ELOS).some((e) => cargos.includes(e[2]))) {
+        return { resposta: { type: 4, data: { flags: 64, components: [linha(botao('cad:abrir', 'Fazer meu cadastro', 1))],
+          embeds: [{ color: COR.aviso, title: '🔒 Falta verificar o seu elo',
+            description: 'Para entrar nos lobbies você precisa do **cargo de elo**.\n\n**1.** Clique em **Fazer meu cadastro**.\n**2.** Informe o seu **Riot ID** (`Nome#TAG`).\n**3.** O bot lê o seu rank e entrega o cargo na hora.\n\nDepois é só voltar e clicar em **Entrar** de novo.',
+            footer: { text: 'Leva menos de um minuto' } }] } } };
+      }
       if (l.publico === 'mulheres' && !cargos.includes(CARGO_MULHER)) return { resposta: privado('Esse lobby é só para mulheres.') };
       if (!l.elos.some((e) => cargos.includes(ELOS[e][2])))
         return { resposta: privado('Seu elo não está entre os aceitos. Confira seus cargos.') };
