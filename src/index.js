@@ -96,6 +96,40 @@ export class Lobbies extends DurableObject {
     }).catch(() => null);
   }
 
+  // Encerra o anúncio: com canal de log, o resultado vai para lá e o anúncio some do canal principal.
+  // viaInteracao: o Discord já está atualizando a mensagem na resposta, então só mexe se houver canal de log.
+  async encerrarAnuncio(l, estado, viaInteracao = false) {
+    if (!l.msg) return;
+    const log = await this.ctx.storage.get('canal-log');
+    const original = `/channels/${l.canal}/messages/${l.msg}`;
+    if (!log) {
+      if (!viaInteracao) await this.discord('PATCH', original, anuncio(l, estado));
+      return;
+    }
+    const r = await this.discord('POST', `/channels/${log}/messages`, { ...anuncio(l, estado), allowed_mentions: { parse: [] } });
+    if (!r?.ok) {
+      console.error('log lobby', r?.status, await r?.text());
+      if (!viaInteracao) await this.discord('PATCH', original, anuncio(l, estado));
+      return;
+    }
+    if (viaInteracao) await new Promise((ok) => setTimeout(ok, 3000));
+    await this.discord('DELETE', original);
+  }
+
+  // Lobbies que passaram do tempo sem ninguém clicar: encerra sozinho.
+  async alarm() {
+    const db = this.ctx.storage;
+    const agora = Date.now();
+    let proximo = null;
+    for (const l of (await db.list({ prefix: 'lobby:' })).values()) {
+      if (l.expira > agora) { proximo = Math.min(proximo ?? Infinity, l.expira); continue; }
+      await db.delete(`lobby:${l.id}`);
+      if ((await db.get(`dono:${l.dono}`)) === l.id) await db.delete(`dono:${l.dono}`);
+      await this.encerrarAnuncio(l, 'expirado');
+    }
+    if (proximo) await db.setAlarm(proximo + 1000);
+  }
+
   // Lives: usam um objeto separado, chamado 'lives'.
   cronLives() { return lives.cron(this); }
   painelLives(metodo, rota, dados, origem) { return lives.painel(this, metodo, rota, dados, origem); }
@@ -235,6 +269,13 @@ export class Lobbies extends DurableObject {
       return { resposta: privado(`Os anúncios serão publicados em <#${canal}>.`) };
     }
 
+    if (i.type === 2 && i.data.name === 'configurar-log') {
+      if (!(BigInt(i.member.permissions) & ADMINISTRADOR)) return { resposta: privado('Só administradores podem configurar.') };
+      const canal = i.data.options[0].value;
+      await db.put('canal-log', canal);
+      return { resposta: privado(`Os lobbies encerrados, completos e expirados serão enviados para <#${canal}> e removidos do canal de anúncios.`) };
+    }
+
     if (i.type === 3 && id === 'lfg:abrir') {
       if (await aberto()) {
         const r = privado('Você já tem um lobby aberto. Encerre para criar outro.');
@@ -249,7 +290,7 @@ export class Lobbies extends DurableObject {
       const l = await db.get(`lobby:${await db.get(`dono:${user}`)}`);
       if (l) {
         await apagar(l);
-        if (l.msg) await this.discord('PATCH', `/channels/${l.canal}/messages/${l.msg}`, anuncio(l, 'encerrado'));
+        await this.encerrarAnuncio(l, 'encerrado');
       }
       return { resposta: { type: 7, data: { content: 'Lobby encerrado. Clique no botão do painel para criar outro.', components: [] } } };
     }
@@ -286,6 +327,8 @@ export class Lobbies extends DurableObject {
       const { id: msg } = await r.json().catch(() => ({}));
       const atual = await db.get(`lobby:${l.id}`);
       if (atual) await db.put(`lobby:${l.id}`, { ...atual, canal, msg });
+      const alarme = await db.getAlarm();
+      if (!alarme || alarme > l.expira + 1000) await db.setAlarm(l.expira + 1000);
       return { resposta: privado(`Anúncio publicado em <#${canal}>.`) };
     }
 
@@ -296,12 +339,14 @@ export class Lobbies extends DurableObject {
       if (l.expira <= Date.now()) {
         if ((await db.get(`dono:${l.dono}`)) === l.id) await apagar(l);
         else await db.delete(`lobby:${l.id}`);
+        this.ctx.waitUntil(this.encerrarAnuncio(l, 'expirado', true));
         return { resposta: { type: 7, data: anuncio(l, 'expirado') } };
       }
       if (acao === 'fechar') {
         if (user !== l.dono && !(BigInt(i.member.permissions) & GERENCIAR_MENSAGENS))
           return { resposta: privado('Só quem criou ou a moderação pode encerrar.') };
         await apagar(l);
+        this.ctx.waitUntil(this.encerrarAnuncio(l, 'encerrado', true));
         return { resposta: { type: 7, data: anuncio(l, 'encerrado') } };
       }
       if (user === l.dono) return { resposta: privado('Esse lobby é seu.') };
@@ -312,7 +357,7 @@ export class Lobbies extends DurableObject {
         return { resposta: privado('Seu elo não está entre os aceitos. Confira seus cargos.') };
       l.entraram.push(user);
       const lotou = l.entraram.length >= l.vagas;
-      if (lotou) await apagar(l);
+      if (lotou) { await apagar(l); this.ctx.waitUntil(this.encerrarAnuncio(l, 'completo', true)); }
       else await db.put(`lobby:${l.id}`, l);
       return { resposta: { type: 7, data: anuncio(l, lotou ? 'completo' : undefined) }, extra: privado(codigo).data };
     }
@@ -384,6 +429,8 @@ export default {
           options: [{ type: 6, name: 'jogador', description: 'Membro que vinculou o Valorant' },
             { type: 3, name: 'riot', description: 'Ou um Riot ID (Nome#TAG)', max_length: 22 },
             { type: 5, name: 'privado', description: 'Mostrar só para você? (padrão: não)' }] },
+        { name: 'configurar-log', description: 'Define o canal onde os lobbies encerrados são registrados', default_member_permissions: '8', contexts: [0],
+          options: [{ type: 7, name: 'canal', description: 'Canal de log dos lobbies', required: true, channel_types: [0, 5] }] },
         { name: 'configurar', description: 'Define o canal onde os lobbies são anunciados', default_member_permissions: '8', contexts: [0],
           options: [{ type: 7, name: 'canal', description: 'Canal dos anúncios', required: true, channel_types: [0, 5] }] },
       ];
@@ -392,7 +439,7 @@ export default {
         headers: { authorization: `Bot ${env.DISCORD_TOKEN}`, 'content-type': 'application/json' },
         body: JSON.stringify(comandos),
       });
-      return new Response(r.ok ? 'Comandos registrados: /painel, /cargos, /configurar, /live-teste, /perfil-valorant-painel e /perfil.' : `Erro ${r.status}: confira o token.`, { status: r.status });
+      return new Response(r.ok ? 'Comandos registrados: /painel, /cargos, /configurar, /configurar-log, /live-teste, /perfil-valorant-painel e /perfil.' : `Erro ${r.status}: confira o token.`, { status: r.status });
     }
     if (req.method !== 'POST') return new Response('ok');
     const corpo = await req.text();
