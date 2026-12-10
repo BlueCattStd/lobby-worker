@@ -4,6 +4,7 @@ import { ELOS } from './elos.js';
 const TIERS_ICONES = 'https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04';
 const CORES = { ferro: 0x5b5b5b, bronze: 0xa5855d, prata: 0xb8c0c4, ouro: 0xe8c14a, platina: 0x4fb6c4, diamante: 0xb489f0, ascendente: 0x3fbf7f, imortal: 0xd1344e, radiante: 0xf6e7a1 };
 const PADRAO = 0xff4655;
+const MIKS = 'https://media.valorant-api.com/agents/7c8a4701-4de6-9355-b254-e09bc2a34b72/displayicon.png';
 
 const linha = (...components) => ({ type: 1, components });
 
@@ -11,19 +12,19 @@ export function painelPerfil(livre) {
   return {
     embeds: [{
       color: PADRAO,
+      author: { name: 'LECLERC COMMUNITY · VALORANT' },
       title: '🔎 Perfil de Valorant',
-      description: [
-        'Veja o **mini card** de um jogador: rank atual, pico, nível e região.',
-        '',
-        '**Como usar**',
-        '1. Clique em **Pesquisar perfil**.',
-        '2. Escolha alguém do servidor que já vinculou o Valorant' + (livre ? ', **ou** digite um Riot ID (`Nome#TAG`).' : '.'),
-        '3. O card aparece só para você.',
-        '',
-        livre
-          ? '-# Quem não vinculou a conta aparece só se você digitar o Riot ID. Para vincular a sua, clique em **Fazer meu cadastro**.'
-          : '-# Só aparecem jogadores que vincularam a conta. Para vincular a sua, clique em **Fazer meu cadastro**.',
-      ].join('\n'),
+      description: 'Veja o **mini card** de qualquer jogador: rank, pico, nível, região e as estatísticas das últimas ranqueadas.',
+      thumbnail: { url: MIKS },
+      fields: [
+        { name: '① Pesquise', value: 'Clique em **Pesquisar perfil**.', inline: true },
+        { name: '② Escolha', value: livre ? 'Um membro do servidor **ou** um Riot ID (`Nome#TAG`).' : 'Um membro do servidor que vinculou o Valorant.', inline: true },
+        { name: '③ Veja', value: 'O card aparece só para você.', inline: true },
+        { name: 'Quer aparecer aqui?', value: livre
+          ? 'Clique em **Fazer meu cadastro** e vincule o seu Riot ID. Quem não vinculou só aparece se alguém digitar o Riot ID.'
+          : 'Clique em **Fazer meu cadastro** e vincule o seu Riot ID. Só aparecem jogadores que vincularam a conta.' },
+      ],
+      footer: { text: 'Leclerc Community' },
     }],
     components: [linha(
       { type: 2, style: 1, custom_id: 'pf:abrir', label: 'Pesquisar perfil', emoji: { name: '🔎' } },

@@ -7,6 +7,7 @@ import * as valorant from './valorant.js';
 import { aplicarValorant, nomeDoElo } from './elos.js';
 import { eloDe } from './valorant.js';
 import { painelPerfil, formularioPerfil, cartao, cartaoV2 } from './perfil.js';
+import { COR, MIKS, RODAPE, ORDEM_ELOS, iconeDoElo, avatarUrl, barraDeVagas } from './visual.js';
 
 const ELOS = {
   ferro: ['Ferro', '🌑', '1578616549277966436'],
@@ -30,7 +31,21 @@ const linha = (...components) => ({ type: 1, components });
 const botao = (custom_id, label, style) => ({ type: 2, custom_id, label, style });
 
 const painel = () => ({ type: 4, data: {
-  embeds: [{ color: 0xff4655, title: '🎮 Falta gente no lobby?', description: 'Clique no botão, responda o formulário e o seu anúncio será publicado.\n\n-# Para aparecer nos lobbies com o seu elo, faça o cadastro e vincule o seu Valorant.' }],
+  embeds: [{
+    color: COR.marca,
+    author: { name: 'LECLERC COMMUNITY · LOBBY' },
+    title: '🎮 Falta gente no lobby?',
+    description: 'Monte o seu grupo em segundos e chame quem joga no seu elo.',
+    thumbnail: { url: MIKS },
+    fields: [
+      { name: '① Preencha', value: 'Quantas pessoas faltam, os elos aceitos e o código do grupo.', inline: true },
+      { name: '② Publicamos', value: 'O anúncio sai no canal e os elos escolhidos são chamados.', inline: true },
+      { name: '③ Jogue', value: 'Quem entrar recebe o código do grupo.', inline: true },
+      { name: 'Regras rápidas', value: `• O anúncio dura **${DURACAO / 60000} minutos**\n• Um lobby aberto por pessoa\n• **${ESPERA / 60000} minutos** entre uma marcação de elos e outra` },
+      { name: 'Primeira vez por aqui?', value: 'Faça o cadastro e vincule o seu Valorant para entrar nos lobbies com o elo certo.' },
+    ],
+    footer: { text: RODAPE },
+  }],
   components: [linha(botao('lfg:abrir', 'Preciso de pessoas para completar', 4), { ...botao('cad:abrir', 'Fazer meu cadastro', 2), emoji: { name: '📝' } })],
 } });
 
@@ -49,18 +64,31 @@ function formulario() {
 }
 
 function anuncio(l, encerrado) {
+  const elos = l.elos.map((e) => `${ELOS[e][1]} ${ELOS[e][0]}`).join(' · ');
+  const publico = l.publico === 'mulheres' ? '💜 Só mulheres' : '🌐 Todo mundo';
+  const maisAlto = ORDEM_ELOS.filter((e) => l.elos.includes(e)).pop();
+  const estados = {
+    completo: ['🎉 Lobby completo', '**Grupo fechado!** Bom jogo a todos.', COR.sucesso],
+    encerrado: ['🔒 Lobby encerrado', 'O anúncio foi encerrado.', COR.encerrado],
+    expirado: ['⌛ Lobby expirado', 'O tempo do anúncio acabou.', COR.encerrado],
+  };
+  const [titulo, texto, cor] = encerrado ? (estados[encerrado] ?? estados.encerrado) : ['🎯 Procurando gente para o lobby', null, COR.marca];
+  const restantes = l.vagas - l.entraram.length;
+  const embed = {
+    color: cor,
+    title: titulo,
+    description: texto ?? `<@${l.dono}> precisa de **${restantes}** ${restantes === 1 ? 'pessoa' : 'pessoas'}\n${barraDeVagas(l.entraram.length, l.vagas)}  **${l.entraram.length}/${l.vagas}**`,
+    fields: [
+      { name: 'Elos aceitos', value: elos },
+      { name: 'Quem pode entrar', value: publico, inline: true },
+      ...(encerrado ? [{ name: 'Vagas', value: `${l.entraram.length}/${l.vagas}`, inline: true }] : [{ name: 'Expira', value: `<t:${Math.floor(l.expira / 1000)}:R>`, inline: true }]),
+    ],
+  };
+  if (l.nome) embed.author = { name: l.nome, ...(l.avatar && { icon_url: l.avatar }) };
+  if (!encerrado && maisAlto) embed.thumbnail = { url: iconeDoElo(maisAlto) };
+  if (!encerrado) embed.footer = { text: 'Clique em Entrar para receber o código do grupo' };
   return {
-    embeds: [{
-      color: encerrado ? 0x747f8d : 0xff4655,
-      title: encerrado ? `🔒 Lobby ${encerrado}` : '🎯 Procurando gente para o lobby',
-      description: `<@${l.dono}> precisa de **${l.vagas}** pessoa(s)`,
-      fields: [
-        { name: 'Elos aceitos', value: l.elos.map((e) => `${ELOS[e][1]} ${ELOS[e][0]}`).join(' · ') },
-        { name: 'Quem pode entrar', value: l.publico === 'mulheres' ? 'Só mulheres' : 'Todo mundo', inline: true },
-        { name: 'Vagas', value: `${l.entraram.length}/${l.vagas}`, inline: true },
-        { name: 'Expira', value: `<t:${Math.floor(l.expira / 1000)}:R>`, inline: true },
-      ],
-    }],
+    embeds: [embed],
     components: encerrado ? [] : [linha(botao(`lfg:entrar:${l.id}`, 'Entrar', 3), botao(`lfg:fechar:${l.id}`, 'Encerrar', 2))],
     allowed_mentions: { parse: [] },
   };
@@ -113,39 +141,25 @@ export class Lobbies extends DurableObject {
     const r = await this.discord('PATCH', `/guilds/${i.guild_id}/members/${user}`, { roles });
     if (!r?.ok) {
       console.error('cadastro', r?.status, await r?.text());
-      return { content: 'Não consegui atualizar seus cargos. Um administrador precisa conferir a permissão e a posição do cargo do bot.' };
+      return { embeds: [{ color: COR.aviso, title: '⚠️ Não consegui atualizar seus cargos', description: 'Um administrador precisa conferir a permissão e a posição do cargo do bot.', footer: { text: RODAPE } }] };
     }
     const elo = vinculo && nomeDoElo(vinculo.elo);
-    const linhaValorant = vinculo ? `\n🎮 Valorant vinculado: **${vinculo.nome}#${vinculo.tag}** (${elo ? `elo ${elo}` : 'ainda sem rank; o bot atualiza sozinho'}).` : '';
-    return { content: `✅ Cadastro salvo! Seus cargos foram atualizados.${linhaValorant}${aviso}` };
-  }
-
-  // Mini card: vem do formulário do painel ou do comando /perfil. Roda após a resposta imediata.
-  async perfil(i) {
-    const db = this.ctx.storage;
-    const user = i.member.user.id;
-    const campos = i.type === 5
-      ? Object.fromEntries(i.data.components.map(({ component: c }) => [c.custom_id, c.values?.[0] ?? c.value]))
-      : Object.fromEntries((i.data.options ?? []).map((o) => [o.name, o.value]));
-    const alvo = campos.jogador || null;
-    const texto = String(campos.riot ?? '').trim();
-    if (!alvo && !texto) return { content: 'Escolha alguém do servidor ou digite um Riot ID.' };
-    const liberado = (await db.get(`pcd:${user}`)) ?? 0;
-    if (liberado > Date.now()) return { content: `Calma! Tente de novo <t:${Math.ceil(liberado / 1000)}:R>.` };
-    await db.put(`pcd:${user}`, Date.now() + 15 * 1000);
-    const r = await this.objeto('valorant').perfilValorant({ id: alvo, texto, livre: (await db.get('perfil:livre')) ?? true });
-    if (!r.ok) return { content: r.erro };
-    const efemero = i.type === 5 || Boolean(campos.privado);
-    // O card novo vai primeiro; se o Discord recusar, concluir() envia o card simples como reserva.
-    return { ...cartaoV2(r.dados, (t) => eloDe(t), { efemero }), alternativa: cartao(r.dados, (t) => eloDe(t)) };
+    const embed = { color: COR.sucesso, title: '✅ Cadastro salvo', description: 'Seus cargos foram atualizados.', footer: { text: RODAPE } };
+    if (vinculo) {
+      embed.fields = [{ name: 'Valorant', value: `**${vinculo.nome}#${vinculo.tag}**\n${elo ? `Elo: **${elo}**` : 'Ainda sem rank: o bot atualiza sozinho.'}` }];
+      const icone = iconeDoElo(vinculo.elo);
+      if (icone) embed.thumbnail = { url: icone };
+    }
+    if (aviso) embed.fields = [...(embed.fields ?? []), { name: '⚠️ Atenção', value: aviso.replace(/^\n⚠️ /, '') }];
+    return { embeds: [embed] };
   }
 
   async confirmarDesvinculo(i) {
     const r = await this.objeto('valorant').desvincularValorant(i.member.user.id);
-    const content = !r.vinculado ? 'Você não tem uma conta vinculada.'
-      : r.ok ? '✅ Conta desvinculada. Removi seu elo e o cargo Valorant. O resto do cadastro continua.'
-        : 'Não consegui remover seus cargos. Um administrador precisa conferir a permissão e a posição do cargo do bot.';
-    return { content, components: [] };
+    const embed = !r.vinculado ? { color: COR.encerrado, title: 'Nada para desvincular', description: 'Você não tem uma conta vinculada.' }
+      : r.ok ? { color: COR.sucesso, title: '✅ Conta desvinculada', description: 'Removi o seu elo e o cargo Valorant. O resto do cadastro continua.' }
+        : { color: COR.aviso, title: '⚠️ Não consegui remover seus cargos', description: 'Um administrador precisa conferir a permissão e a posição do cargo do bot.' };
+    return { embeds: [{ ...embed, footer: { text: RODAPE } }], components: [] };
   }
 
   async tratar(i) {
@@ -185,7 +199,11 @@ export class Lobbies extends DurableObject {
     if (i.type === 3 && id === 'val:desvincular') {
       const vinculo = await this.objeto('valorant').consultarValorant(user);
       if (!vinculo) return { resposta: privado('Você não tem uma conta do Valorant vinculada.') };
-      const r = privado(`Desvincular **${vinculo.nome}#${vinculo.tag}**? Isso remove seu elo e o cargo Valorant. O resto do cadastro (idade, outros jogos e avisos) continua.`);
+      const r = { type: 4, data: { flags: 64, embeds: [{
+        color: COR.aviso, title: '🧹 Desvincular o Valorant?',
+        description: 'Isso remove o seu **elo** e o cargo **Valorant**. O resto do cadastro (idade, outros jogos e avisos) continua.',
+        fields: [{ name: 'Conta vinculada', value: `**${vinculo.nome}#${vinculo.tag}**` }],
+      }] } };
       r.data.components = [linha(botao('val:confirmar', 'Desvincular', 4), botao('val:cancelar', 'Cancelar', 2))];
       return { resposta: r };
     }
@@ -225,7 +243,7 @@ export class Lobbies extends DurableObject {
         return { resposta: privado('A opção "Só mulheres" é exclusiva para quem tem o cargo Mulher.') };
       const codigo = campos.codigo.trim().toUpperCase();
       if (!/^[A-Z0-9]{4,10}$/.test(codigo)) return { resposta: privado('Código inválido. Use só letras e números.') };
-      const l = { id: i.id, dono: user, publico, codigo, elos: campos.elos, vagas: Number(campos.vagas[0]), entraram: [], expira: Date.now() + DURACAO };
+      const l = { id: i.id, dono: user, nome: i.member.nick || i.member.user.global_name || i.member.user.username, avatar: avatarUrl(i.member.user, i.member, i.guild_id), publico, codigo, elos: campos.elos, vagas: Number(campos.vagas[0]), entraram: [], expira: Date.now() + DURACAO };
       const canal = await db.get('canal');
       if (!canal) return { resposta: privado('O canal de anúncios ainda não foi configurado. Avise um administrador.') };
       const liberado = (await db.get(`espera:${user}`)) ?? 0;

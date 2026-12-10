@@ -11,27 +11,26 @@ const GRUPOS = {
   },
 };
 export const painelCadastro = () => ({ type: 4, data: {
-  embeds: [{ color: 0xed8702, title: '📝 Complete seu cadastro e aproveite a comunidade',
-    description: [
-      'Leva menos de um minuto e já libera as vantagens:',
-      '',
-      '🎯 **Entre nos lobbies:** o bot confere seu elo para você pegar o código do grupo.',
-      '🔔 **Seja chamado para jogar:** você é marcado quando procurarem alguém do seu elo.',
-      '🤝 **Encontre sua galera:** os cargos mostram quem joga o mesmo que você.',
-      '',
-      'O cadastro é **necessário** para essas funções e ajuda a manter a comunidade organizada.',
-      '',
-      '🎮 **Valorant:** informe seu **Riot ID** (Nome#TAG) e o bot lê seu rank e entrega o cargo de elo sozinho, atualizando todo dia. Guardamos só o seu Riot ID.',
-      '🧹 Mudou de ideia? **Desvincular Valorant** remove seu elo e apaga o vínculo.',
-      '',
-      '🙋‍♀️ **Cadastro feminino:** use o botão próprio. Um ticket privado é aberto para a moderação analisar.',
-      '',
-      '🔄 Para atualizar, use o mesmo botão de cadastro. O formulário abre com o que você já marcou.',
-    ].join('\n') }],
+  embeds: [{
+    color: 0xff4655,
+    author: { name: 'LECLERC COMMUNITY · CADASTRO' },
+    title: '📝 Complete o seu cadastro',
+    description: 'Leva menos de um minuto e libera tudo que a comunidade tem de melhor.',
+    thumbnail: { url: 'https://media.valorant-api.com/agents/7c8a4701-4de6-9355-b254-e09bc2a34b72/displayicon.png' },
+    fields: [
+      { name: '🎯 Lobbies', value: 'Entre nos grupos com o seu elo e pegue o código.', inline: true },
+      { name: '🔔 Chamados', value: 'Seja marcado quando procurarem alguém do seu elo.', inline: true },
+      { name: '🤝 Galera', value: 'Os cargos mostram quem joga o mesmo que você.', inline: true },
+      { name: '🎮 Valorant', value: 'Informe o seu **Riot ID** (`Nome#TAG`). O bot lê o seu rank, entrega o cargo de elo e atualiza sozinho. Guardamos só o seu Riot ID.' },
+      { name: '🙋‍♀️ Cadastro feminino', value: 'Use o botão próprio: abre um ticket privado para a moderação analisar.' },
+      { name: '🔄 Atualizar ou sair', value: 'Use o mesmo botão de cadastro para atualizar: o formulário abre com o que você já marcou. **Desvincular Valorant** remove o seu elo e apaga o vínculo.' },
+    ],
+    footer: { text: 'O cadastro é necessário para as funções do bot e ajuda a manter a comunidade organizada.' },
+  }],
   components: [{ type: 1, components: [
-    { type: 2, style: 1, custom_id: 'cad:abrir', label: 'Preencher ou atualizar cadastro' },
-    { type: 2, style: 2, custom_id: 'tk:abrir', label: 'Solicitar cadastro feminino' },
-    { type: 2, style: 4, custom_id: 'val:desvincular', label: 'Desvincular Valorant' },
+    { type: 2, style: 1, custom_id: 'cad:abrir', label: 'Preencher ou atualizar cadastro', emoji: { name: '📝' } },
+    { type: 2, style: 2, custom_id: 'tk:abrir', label: 'Solicitar cadastro feminino', emoji: { name: '🙋‍♀️' } },
+    { type: 2, style: 4, custom_id: 'val:desvincular', label: 'Desvincular Valorant', emoji: { name: '🧹' } },
   ] }],
 } });
 
