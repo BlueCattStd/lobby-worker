@@ -46,6 +46,7 @@ function formulario() {
   const select = (custom_id, options, max = 1) => ({ type: 3, custom_id, options, min_values: 1, max_values: max });
   return { type: 9, data: { custom_id: 'lfg:form', title: 'Completar lobby', components: [
     campo('Quantas pessoas faltam?', select('vagas', [1, 2, 3, 4].map((n) => ({ label: String(n), value: String(n) })))),
+    campo('Modo de jogo', select('modo', Object.entries(MODOS).map(([value, label]) => ({ label: label.slice(label.indexOf(' ') + 1), value, emoji: { name: label.slice(0, label.indexOf(' ')) } })))),
     campo('Quais elos você aceita?', select('elos',
       Object.entries(ELOS).map(([value, [label, name]]) => ({ label, value, emoji: { name } })), 9)),
     campo('Quem pode entrar?', select('publico', [
@@ -56,6 +57,10 @@ function formulario() {
 }
 
 // Anúncio do lobby no formato de cartão. marcar: texto com as menções dos elos (só na publicação inicial).
+const MODOS = {
+  competitivo: '🏆 Competitivo', semclassificacao: '🎯 Sem Classificação', frenetico: '⚡ Frenético',
+};
+
 function anuncio(l, encerrado, marcar) {
   const elos = l.elos.map((e) => `${ELOS[e][1]} ${ELOS[e][0]}`).join('  ·  ');
   const publico = l.publico === 'mulheres' ? '💜 Só mulheres' : '🌐 Todo mundo';
@@ -80,6 +85,7 @@ function anuncio(l, encerrado, marcar) {
   const itens = [
     cabecalho,
     { type: 14, divider: true, spacing: 2 }, { type: 10, content: vagas },
+    ...(l.modo && MODOS[l.modo] ? [{ type: 14, divider: true, spacing: 2 }, { type: 10, content: `### Modo de jogo\n${MODOS[l.modo]}` }] : []),
     { type: 14, divider: true, spacing: 2 }, { type: 10, content: `### Elos aceitos\n${elos}` },
     { type: 14, divider: true, spacing: 2 },
     { type: 10, content: `### Quem pode entrar\n${publico}${encerrado ? '' : `\n### Expira\n<t:${Math.floor(l.expira / 1000)}:R>`}` },
@@ -312,7 +318,7 @@ export class Lobbies extends DurableObject {
         return { resposta: privado('A opção "Só mulheres" é exclusiva para quem tem o cargo Mulher.') };
       const codigo = campos.codigo.trim().toUpperCase();
       if (!/^[A-Z0-9]{4,10}$/.test(codigo)) return { resposta: privado('Código inválido. Use só letras e números.') };
-      const l = { id: i.id, dono: user, nome: i.member.nick || i.member.user.global_name || i.member.user.username, avatar: avatarUrl(i.member.user, i.member, i.guild_id), publico, codigo, elos: campos.elos, vagas: Number(campos.vagas[0]), entraram: [], expira: Date.now() + DURACAO };
+      const l = { id: i.id, dono: user, nome: i.member.nick || i.member.user.global_name || i.member.user.username, avatar: avatarUrl(i.member.user, i.member, i.guild_id), publico, codigo, modo: campos.modo?.[0], elos: campos.elos, vagas: Number(campos.vagas[0]), entraram: [], expira: Date.now() + DURACAO };
       const canal = await db.get('canal');
       if (!canal) return { resposta: privado('O canal de anúncios ainda não foi configurado. Avise um administrador.') };
       const liberado = (await db.get(`espera:${user}`)) ?? 0;
