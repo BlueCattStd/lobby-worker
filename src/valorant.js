@@ -1,6 +1,6 @@
 // Vínculo com o Valorant: lê o rank pela API da HenrikDev e mantém os cargos de elo.
 import { ELOS, aplicarValorant, removerValorant } from './elos.js';
-import { mensagemRanking } from './ranking.js';
+import { mensagemRanking, mensagemDesempenho } from './ranking.js';
 
 const HENRIK = 'https://api.henrikdev.xyz/valorant';
 const DISCORD = 'https://discord.com/api/v10';
@@ -71,9 +71,20 @@ const consultarElo = async (obj, rec) => {
   return descobrirElo(m);
 };
 
+// Semanas contadas de segunda a segunda, à meia-noite de Brasília.
+const semanaDe = (t) => Math.floor((t - (4 * 24 + 3) * 3600 * 1000) / (7 * 24 * 3600 * 1000));
+const pontosDe = (rec) => (rec.tier >= 3 ? (rec.tier - 3) * 100 + (rec.rr ?? 0) : null);
+
 async function atualizarRegistro(obj, rec) {
   const antes = rec.elo;
+  const vAntes = rec.v;
   rec.elo = (await consultarElo(obj, rec)) ?? rec.elo;
+  const v = pontosDe(rec);
+  if (v != null) {
+    const sem = semanaDe(Date.now());
+    if (rec.semana?.id !== sem) rec.semana = { id: sem, base: vAntes ?? v };
+    rec.v = v;
+  }
   if (rec.elo !== antes) console.log('valorant elo mudou', rec.nome, antes, '->', rec.elo);
   rec.verificado = Date.now();
   rec.proximo = rec.verificado + INTERVALO;
@@ -160,8 +171,32 @@ export const cron = (obj) => naFila(obj, async () => {
       await obj.ctx.storage.put(`v:${rec.discord}`, rec);
     }
   }
+  await atualizarDesempenho(obj).catch((e) => console.error('desempenho', e.message));
   await atualizarPaineisRanking(obj).catch((e) => console.error('ranking', e.message));
 });
+
+// Estatísticas das últimas ranqueadas, para os rankings de desempenho. Poucas contas por minuto.
+const INTERVALO_DESEMPENHO = 6 * 3600 * 1000;
+const LOTE_DESEMPENHO = 3;
+async function atualizarDesempenho(obj) {
+  const agora = Date.now();
+  const contas = [...(await obj.ctx.storage.list({ prefix: 'v:' })).values()]
+    .filter((r) => (r.proxDesemp ?? 0) <= agora).sort((a, b) => (a.proxDesemp ?? 0) - (b.proxDesemp ?? 0)).slice(0, LOTE_DESEMPENHO);
+  for (const lido of contas) {
+    const rec = (await obj.ctx.storage.get(`v:${lido.discord}`)) ?? lido;
+    try {
+      const l = await henrik(obj, `/v4/by-puuid/matches/${rec.region}/pc/${rec.puuid}?mode=competitive&size=10`);
+      const r = resumoPartidas(l, rec.puuid);
+      rec.desemp = r && { jogos: r.jogos, vitorias: r.vitorias, kd: r.kd, acs: r.acs, hs: r.hs, em: agora };
+      rec.proxDesemp = agora + INTERVALO_DESEMPENHO;
+    } catch (e) {
+      console.error('desempenho', rec.nome, e.status ?? e.message);
+      if (e.status === 429) break;
+      rec.proxDesemp = agora + 3600 * 1000;
+    }
+    await obj.ctx.storage.put(`v:${rec.discord}`, rec);
+  }
+}
 
 // Resume as últimas partidas ranqueadas do jogador. Campos ausentes na resposta só deixam o dado de fora.
 function resumoPartidas(lista, puuid) {
@@ -255,11 +290,16 @@ const vinculos = async (obj, guild) => [...(await obj.ctx.storage.list({ prefix:
 
 export const ranking = async (obj, guild) => mensagemRanking(await vinculos(obj, guild));
 
-export const painelRanking = async (obj, guild, canal) => {
-  const r = await discord(obj, 'POST', `/channels/${canal}/messages`, mensagemRanking(await vinculos(obj, guild)));
+const montar = (tipo, lista, agora) => (tipo === 'stats' ? mensagemDesempenho(lista, agora) : mensagemRanking(lista, agora));
+
+export const rankingStats = async (obj, guild) => mensagemDesempenho(await vinculos(obj, guild));
+
+// tipo: 'elo' ou 'stats'. Cada servidor pode ter um painel de cada.
+export const painelRanking = async (obj, guild, canal, tipo = 'elo') => {
+  const r = await discord(obj, 'POST', `/channels/${canal}/messages`, montar(tipo, await vinculos(obj, guild), Date.now()));
   if (!r?.ok) { console.error('ranking painel', r?.status, await r?.text()); return { ok: false }; }
   const { id } = await r.json();
-  await obj.ctx.storage.put(`ranking:${guild}`, { canal, msg: id, em: Date.now() });
+  await obj.ctx.storage.put(`ranking:${guild}:${tipo}`, { canal, msg: id, em: Date.now() });
   return { ok: true };
 };
 
@@ -267,8 +307,8 @@ async function atualizarPaineisRanking(obj) {
   const agora = Date.now();
   for (const [chave, cfg] of await obj.ctx.storage.list({ prefix: 'ranking:' })) {
     if (agora - cfg.em < INTERVALO_RANKING) continue;
-    const guild = chave.slice('ranking:'.length);
-    const r = await discord(obj, 'PATCH', `/channels/${cfg.canal}/messages/${cfg.msg}`, mensagemRanking(await vinculos(obj, guild), agora));
+    const [, guild, tipo = 'elo'] = chave.split(':');
+    const r = await discord(obj, 'PATCH', `/channels/${cfg.canal}/messages/${cfg.msg}`, montar(tipo, await vinculos(obj, guild), agora));
     if (r?.status === 404) { await obj.ctx.storage.delete(chave); continue; }
     if (!r?.ok) console.error('ranking atualizar', r?.status);
     await obj.ctx.storage.put(chave, { ...cfg, em: agora });

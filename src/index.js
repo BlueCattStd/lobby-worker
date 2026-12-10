@@ -165,7 +165,7 @@ export class Lobbies extends DurableObject {
   desvincularValorant(id) { return valorant.desvincular(this, id); }
   perfilValorant(d) { return valorant.perfil(this, d); }
   rankingValorant(guild) { return valorant.ranking(this, guild); }
-  painelRankingValorant(guild, canal) { return valorant.painelRanking(this, guild, canal); }
+  painelRankingValorant(guild, canal, tipo) { return valorant.painelRanking(this, guild, canal, tipo); }
   cronValorant() { return valorant.cron(this); }
   painelValorant(metodo, rota, dados) { return valorant.painel(this, metodo, rota, dados); }
 
@@ -269,10 +269,10 @@ export class Lobbies extends DurableObject {
       const msg = await this.objeto('valorant').rankingValorant(i.guild_id);
       return { resposta: { type: 4, data: { ...msg, flags: msg.flags | (privadoOpt ? 64 : 0) } } };
     }
-    if (i.type === 2 && i.data.name === 'ranking-painel') {
+    if (i.type === 2 && (i.data.name === 'ranking-painel' || i.data.name === 'ranking-stats')) {
       if (!(BigInt(i.member.permissions) & ADMINISTRADOR)) return { resposta: privado('Só administradores podem criar o painel.') };
       const canal = i.data.options[0].value;
-      const r = await this.objeto('valorant').painelRankingValorant(i.guild_id, canal);
+      const r = await this.objeto('valorant').painelRankingValorant(i.guild_id, canal, i.data.name === 'ranking-stats' ? 'stats' : 'elo');
       return { resposta: privado(r.ok ? `Ranking publicado em <#${canal}>. Ele se atualiza sozinho a cada 10 minutos.` : 'Não consegui publicar nesse canal. Confira as permissões do bot.') };
     }
     if (i.type === 3 && id === 'pf:abrir') return { resposta: formularioPerfil((await db.get('perfil:livre')) ?? true) };
@@ -472,6 +472,8 @@ export default {
           options: [{ type: 5, name: 'privado', description: 'Mostrar só para você? (padrão: não)' }] },
         { name: 'ranking-painel', description: 'Cria o painel fixo do ranking, que se atualiza sozinho', default_member_permissions: '8', contexts: [0],
           options: [{ type: 7, name: 'canal', description: 'Canal do ranking', required: true, channel_types: [0, 5] }] },
+        { name: 'ranking-stats', description: 'Cria o painel de rankings de desempenho (K/D, quem mais subiu, vitórias)', default_member_permissions: '8', contexts: [0],
+          options: [{ type: 7, name: 'canal', description: 'Canal dos rankings', required: true, channel_types: [0, 5] }] },
         { name: 'configurar-log', description: 'Define o canal onde os lobbies encerrados são registrados', default_member_permissions: '8', contexts: [0],
           options: [{ type: 7, name: 'canal', description: 'Canal de log dos lobbies', required: true, channel_types: [0, 5] }] },
         { name: 'configurar', description: 'Define o canal onde os lobbies são anunciados', default_member_permissions: '8', contexts: [0],
@@ -482,7 +484,7 @@ export default {
         headers: { authorization: `Bot ${env.DISCORD_TOKEN}`, 'content-type': 'application/json' },
         body: JSON.stringify(comandos),
       });
-      return new Response(r.ok ? 'Comandos registrados: /painel, /cargos, /configurar, /configurar-log, /ranking, /ranking-painel, /live-teste, /perfil-valorant-painel e /perfil.' : `Erro ${r.status}: confira o token.`, { status: r.status });
+      return new Response(r.ok ? 'Comandos registrados: /painel, /cargos, /configurar, /configurar-log, /ranking, /ranking-painel, /ranking-stats, /live-teste, /perfil-valorant-painel e /perfil.' : `Erro ${r.status}: confira o token.`, { status: r.status });
     }
     if (req.method !== 'POST') return new Response('ok');
     const corpo = await req.text();
