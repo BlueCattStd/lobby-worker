@@ -34,7 +34,7 @@ const grupos = (cargoLives) => ({
   ...(cargoLives && { avisos: { label: 'Quer ser avisado das lives?', opcoes: [['lives', 'Sim, me avise', cargoLives, '🔔']] } }),
 });
 
-export function formularioCadastro(cargos, cargoLives, riotAtual = '') {
+export function formularioCadastro(cargos, cargoLives, riotAtual = '', participaRanking = true) {
   // Quem já tem algum cargo do formulário já preencheu o cadastro.
   const cadastrado = Object.values(GRUPOS).some((g) => g.opcoes.some(([, , cargo]) => cargos.includes(cargo)));
   const campo = ([chave, g]) => {
@@ -53,7 +53,12 @@ export function formularioCadastro(cargos, cargoLives, riotAtual = '') {
   const todos = grupos(cargoLives);
   const riot = { type: 18, label: 'Riot ID do Valorant (opcional)', description: 'Ex.: Nome#BR1. O bot lê seu rank e dá o cargo de elo.',
     component: { type: 4, custom_id: 'riot', style: 1, required: false, max_length: 40, placeholder: 'Nome#TAG', ...(riotAtual && { value: riotAtual }) } };
-  const components = [campo(['idade', todos.idade]), campo(['jogos', todos.jogos]), riot, ...(todos.avisos ? [campo(['avisos', todos.avisos])] : [])];
+  const ranking = { type: 18, label: 'Rankings da comunidade', description: 'Aparecer nos rankings de elo e desempenho do Valorant.',
+    component: { type: 3, custom_id: 'ranking', required: true, min_values: 1, max_values: 1, options: [
+      { label: 'Quero participar', value: 'sim', emoji: { name: '🏆' }, default: participaRanking },
+      { label: 'Prefiro não aparecer', value: 'nao', emoji: { name: '🙈' }, default: !participaRanking },
+    ] } };
+  const components = [campo(['idade', todos.idade]), campo(['jogos', todos.jogos]), riot, ...(todos.avisos ? [campo(['avisos', todos.avisos])] : []), ranking];
   return { type: 9, data: { custom_id: 'cad:form', title: 'Meu cadastro', components } };
 }
 

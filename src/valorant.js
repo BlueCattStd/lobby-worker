@@ -286,7 +286,14 @@ export const perfil = (obj, { id, texto, livre }) => naFila(obj, async () => {
 
 // Ranking: lista os vínculos do servidor. O painel fixo é editado de tempos em tempos pelo cron.
 const INTERVALO_RANKING = 10 * 60 * 1000;
-const vinculos = async (obj, guild) => [...(await obj.ctx.storage.list({ prefix: 'v:' })).values()].filter((r) => r.guild === guild);
+// Quem escolheu não aparecer nos rankings fica de fora (padrão: participa).
+const vinculos = async (obj, guild) => {
+  const ocultos = await obj.ctx.storage.list({ prefix: 'rankoculto:' });
+  return [...(await obj.ctx.storage.list({ prefix: 'v:' })).values()].filter((r) => r.guild === guild && !ocultos.has(`rankoculto:${r.discord}`));
+};
+
+export const participaRanking = async (obj, id) => !(await obj.ctx.storage.get(`rankoculto:${id}`));
+export const definirRanking = async (obj, id, participa) => (participa ? obj.ctx.storage.delete(`rankoculto:${id}`) : obj.ctx.storage.put(`rankoculto:${id}`, true));
 
 export const ranking = async (obj, guild) => mensagemRanking(await vinculos(obj, guild));
 

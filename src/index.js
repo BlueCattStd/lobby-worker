@@ -164,6 +164,8 @@ export class Lobbies extends DurableObject {
   consultarValorant(id) { return valorant.consultar(this, id); }
   desvincularValorant(id) { return valorant.desvincular(this, id); }
   perfilValorant(d) { return valorant.perfil(this, d); }
+  participaRanking(id) { return valorant.participaRanking(this, id); }
+  definirRanking(id, participa) { return valorant.definirRanking(this, id, participa); }
   rankingValorant(guild) { return valorant.ranking(this, guild); }
   painelRankingValorant(guild, canal, tipo) { return valorant.painelRanking(this, guild, canal, tipo); }
   cronValorant() { return valorant.cron(this); }
@@ -209,6 +211,7 @@ export class Lobbies extends DurableObject {
       const r = await conta.vincularValorant({ discord: user, guild: i.guild_id, usuario, texto });
       if (!r.ok) aviso = `\n⚠️ Não vinculei o Valorant: ${r.erro}`;
     }
+    if (respostas.ranking) await conta.definirRanking(user, respostas.ranking[0] !== 'nao');
     const vinculo = await conta.consultarValorant(user);
     if (vinculo) roles = aplicarValorant(roles, vinculo.elo);
     const r = await this.discord('PATCH', `/guilds/${i.guild_id}/members/${user}`, { roles });
@@ -220,6 +223,7 @@ export class Lobbies extends DurableObject {
     const embed = { color: COR.sucesso, title: '✅ Cadastro salvo', description: 'Seus cargos foram atualizados.', footer: { text: RODAPE } };
     if (vinculo) {
       embed.fields = [{ name: 'Valorant', value: `**${vinculo.nome}#${vinculo.tag}**\n${elo ? `Elo: **${elo}**` : 'Ainda sem rank: o bot atualiza sozinho.'}` }];
+      if (respostas.ranking) embed.fields.push({ name: 'Rankings', value: respostas.ranking[0] === 'nao' ? '🙈 Você não aparece nos rankings.' : '🏆 Você aparece nos rankings da comunidade.' });
       const icone = iconeDoElo(vinculo.elo);
       if (icone) embed.thumbnail = { url: icone };
     }
@@ -277,8 +281,8 @@ export class Lobbies extends DurableObject {
     }
     if (i.type === 3 && id === 'pf:abrir') return { resposta: formularioPerfil((await db.get('perfil:livre')) ?? true) };
     if (i.type === 3 && id === 'cad:abrir') {
-      const [cargoDasLives, vinculo] = await Promise.all([cargoLives(), this.objeto('valorant').consultarValorant(user)]);
-      return { resposta: formularioCadastro(cargos, cargoDasLives, vinculo ? `${vinculo.nome}#${vinculo.tag}` : '') };
+      const [cargoDasLives, vinculo, participa] = await Promise.all([cargoLives(), this.objeto('valorant').consultarValorant(user), this.objeto('valorant').participaRanking(user)]);
+      return { resposta: formularioCadastro(cargos, cargoDasLives, vinculo ? `${vinculo.nome}#${vinculo.tag}` : '', participa) };
     }
 
     if (i.type === 3 && id.startsWith('tk:')) return { resposta: await ticket(this, i) };
