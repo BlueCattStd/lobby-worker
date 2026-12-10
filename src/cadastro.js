@@ -1,5 +1,5 @@
 // Cadastro de membros: painel, formulário e cálculo dos cargos.
-import { painelV2 } from './visual.js';
+import { painelV2, BANNERS } from './visual.js';
 // O elo não é mais escolhido aqui: vem do Riot ID (veja valorant.js).
 const GRUPOS = {
   idade: {
@@ -12,6 +12,7 @@ const GRUPOS = {
   },
 };
 export const painelCadastro = () => ({ type: 4, data: painelV2({
+  banner: BANNERS.cadastro,
   intro: '## 📝 Complete o seu cadastro\nLeva menos de um minuto e libera tudo que a comunidade tem de melhor.',
   secoes: [
     '### O que você libera\n🎯 **Lobbies:** entre nos grupos com o seu elo e pegue o código.\n🔔 **Chamados:** seja marcado quando procurarem alguém do seu elo.\n🤝 **Galera:** os cargos mostram quem joga o mesmo que você.',

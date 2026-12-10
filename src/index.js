@@ -7,7 +7,7 @@ import * as valorant from './valorant.js';
 import { aplicarValorant, nomeDoElo } from './elos.js';
 import { eloDe } from './valorant.js';
 import { painelPerfil, formularioPerfil, cartao, cartaoV2 } from './perfil.js';
-import { COR, RODAPE, ORDEM_ELOS, iconeDoElo, avatarUrl, barraDeVagas, painelV2 } from './visual.js';
+import { COR, RODAPE, ORDEM_ELOS, iconeDoElo, avatarUrl, barraDeVagas, painelV2, BANNERS } from './visual.js';
 
 const ELOS = {
   ferro: ['Ferro', '🌑', '1578616549277966436'],
@@ -31,6 +31,7 @@ const linha = (...components) => ({ type: 1, components });
 const botao = (custom_id, label, style) => ({ type: 2, custom_id, label, style });
 
 const painel = () => ({ type: 4, data: painelV2({
+  banner: BANNERS.lobby,
   intro: '## 🎮 Falta gente no lobby?\nMonte o seu grupo em segundos e chame quem joga no elo que você escolher.',
   secoes: [
     '### Como funciona\n**1.** Clique no botão e preencha: quantas pessoas faltam, os elos aceitos e o código do grupo.\n**2.** O anúncio sai no canal e os elos escolhidos são chamados.\n**3.** Quem entrar recebe o código do grupo.',

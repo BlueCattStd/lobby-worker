@@ -22,6 +22,7 @@ export const barraDeVagas = (cheias, total) => `${'🟢'.repeat(cheias)}${'⚪'.
 
 // Painel no formato novo do Discord: cabeçalho com imagem, seções separadas por linhas e botões dentro do cartão.
 // secoes: lista de textos (markdown). O primeiro texto acompanha a imagem.
+export const BANNERS = { lobby: 'https://raw.githubusercontent.com/BlueCattStd/lobby-worker/refs/heads/main/banner-lobby.gif', cadastro: 'https://raw.githubusercontent.com/BlueCattStd/lobby-worker/refs/heads/main/banner-cadastro.gif', perfil: 'https://raw.githubusercontent.com/BlueCattStd/lobby-worker/refs/heads/main/banner-perfil.gif' };
 export const BANNER = 'https://media.valorant-api.com/maps/2c9d57ec-4431-9c5e-2939-8f9ef6dd5cba/splash.png';
 export function painelV2({ cor = COR.marca, intro, secoes, rodape, botoes, imagem = MIKS, banner = BANNER }) {
   const itens = [{ type: 12, items: [{ media: { url: banner } }] }, { type: 9, components: [{ type: 10, content: intro }], accessory: { type: 11, media: { url: imagem } } }];

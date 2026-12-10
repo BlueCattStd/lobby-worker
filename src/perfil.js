@@ -1,6 +1,6 @@
 // Mini card do jogador de Valorant: painel, formulário e cartão.
 import { ELOS } from './elos.js';
-import { painelV2 } from './visual.js';
+import { painelV2, BANNERS } from './visual.js';
 
 const TIERS_ICONES = 'https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04';
 const CORES = { ferro: 0x5b5b5b, bronze: 0xa5855d, prata: 0xb8c0c4, ouro: 0xe8c14a, platina: 0x4fb6c4, diamante: 0xb489f0, ascendente: 0x3fbf7f, imortal: 0xd1344e, radiante: 0xf6e7a1 };
@@ -11,6 +11,7 @@ const linha = (...components) => ({ type: 1, components });
 
 export function painelPerfil(livre) {
   return painelV2({
+    banner: BANNERS.perfil,
     intro: '## 🔎 Perfil de Valorant\nVeja o **mini card** de qualquer jogador: rank, pico, nível, região e as estatísticas das últimas ranqueadas.',
     secoes: [
       `### Como usar\n**1.** Clique em **Pesquisar perfil**.\n**2.** Escolha um membro do servidor que vinculou o Valorant${livre ? ', **ou** digite um Riot ID (`Nome#TAG`)' : ''}.\n**3.** O card aparece só para você.`,
