@@ -19,3 +19,13 @@ export function avatarUrl(user, member, guildId) {
 
 // ●●○○ para vagas preenchidas e abertas.
 export const barraDeVagas = (cheias, total) => `${'🟢'.repeat(cheias)}${'⚪'.repeat(Math.max(0, total - cheias))}`;
+
+// Painel no formato novo do Discord: cabeçalho com imagem, seções separadas por linhas e botões dentro do cartão.
+// secoes: lista de textos (markdown). O primeiro texto acompanha a imagem.
+export function painelV2({ cor = COR.marca, intro, secoes, rodape, botoes, imagem = MIKS }) {
+  const itens = [{ type: 9, components: [{ type: 10, content: intro }], accessory: { type: 11, media: { url: imagem } } }];
+  for (const texto of secoes) { itens.push({ type: 14, divider: true, spacing: 2 }, { type: 10, content: texto }); }
+  if (rodape) itens.push({ type: 14, divider: true, spacing: 1 }, { type: 10, content: `-# ${rodape}` });
+  itens.push({ type: 1, components: botoes });
+  return { flags: 1 << 15, components: [{ type: 17, accent_color: cor, components: itens }], allowed_mentions: { parse: [] } };
+}

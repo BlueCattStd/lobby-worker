@@ -7,7 +7,7 @@ import * as valorant from './valorant.js';
 import { aplicarValorant, nomeDoElo } from './elos.js';
 import { eloDe } from './valorant.js';
 import { painelPerfil, formularioPerfil, cartao, cartaoV2 } from './perfil.js';
-import { COR, MIKS, RODAPE, ORDEM_ELOS, iconeDoElo, avatarUrl, barraDeVagas } from './visual.js';
+import { COR, RODAPE, ORDEM_ELOS, iconeDoElo, avatarUrl, barraDeVagas, painelV2 } from './visual.js';
 
 const ELOS = {
   ferro: ['Ferro', '🌑', '1578616549277966436'],
@@ -30,24 +30,15 @@ const privado = (content) => ({ type: 4, data: { content, flags: 64 } });
 const linha = (...components) => ({ type: 1, components });
 const botao = (custom_id, label, style) => ({ type: 2, custom_id, label, style });
 
-const painel = () => ({ type: 4, data: {
-  embeds: [{
-    color: COR.marca,
-    author: { name: 'LECLERC COMMUNITY · LOBBY' },
-    title: '🎮 Falta gente no lobby?',
-    description: 'Monte o seu grupo em segundos e chame quem joga no seu elo.',
-    thumbnail: { url: MIKS },
-    fields: [
-      { name: '① Preencha', value: 'Quantas pessoas faltam, os elos aceitos e o código do grupo.', inline: true },
-      { name: '② Publicamos', value: 'O anúncio sai no canal e os elos escolhidos são chamados.', inline: true },
-      { name: '③ Jogue', value: 'Quem entrar recebe o código do grupo.', inline: true },
-      { name: 'Regras rápidas', value: `• O anúncio dura **${DURACAO / 60000} minutos**\n• Um lobby aberto por pessoa\n• **${ESPERA / 60000} minutos** entre uma marcação de elos e outra` },
-      { name: 'Primeira vez por aqui?', value: 'Faça o cadastro e vincule o seu Valorant para entrar nos lobbies com o elo certo.' },
-    ],
-    footer: { text: RODAPE },
-  }],
-  components: [linha(botao('lfg:abrir', 'Preciso de pessoas para completar', 4), { ...botao('cad:abrir', 'Fazer meu cadastro', 2), emoji: { name: '📝' } })],
-} });
+const painel = () => ({ type: 4, data: painelV2({
+  intro: '## 🎮 Falta gente no lobby?\nMonte o seu grupo em segundos e chame quem joga no elo que você escolher.',
+  secoes: [
+    '### Como funciona\n**1.** Clique no botão e preencha: quantas pessoas faltam, os elos aceitos e o código do grupo.\n**2.** O anúncio sai no canal e os elos escolhidos são chamados.\n**3.** Quem entrar recebe o código do grupo.',
+    `### Regras rápidas\n• O anúncio dura **${DURACAO / 60000} minutos**\n• Um lobby aberto por pessoa\n• **${ESPERA / 60000} minutos** entre uma marcação de elos e outra`,
+  ],
+  rodape: 'Primeira vez por aqui? Faça o cadastro e vincule o seu Valorant para entrar nos lobbies com o elo certo.',
+  botoes: [botao('lfg:abrir', 'Preciso de pessoas para completar', 4), { ...botao('cad:abrir', 'Fazer meu cadastro', 2), emoji: { name: '📝' } }],
+}) });
 
 function formulario() {
   const campo = (label, component) => ({ type: 18, label, component });

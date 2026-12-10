@@ -1,4 +1,5 @@
 // Cadastro de membros: painel, formulário e cálculo dos cargos.
+import { painelV2 } from './visual.js';
 // O elo não é mais escolhido aqui: vem do Riot ID (veja valorant.js).
 const GRUPOS = {
   idade: {
@@ -10,29 +11,21 @@ const GRUPOS = {
     opcoes: [['valorant', 'Valorant', '1577861665129766912'], ['fortnite', 'Fortnite', '1578616354066534441'], ['roblox', 'Roblox', '1578616398324695062']],
   },
 };
-export const painelCadastro = () => ({ type: 4, data: {
-  embeds: [{
-    color: 0xff4655,
-    author: { name: 'LECLERC COMMUNITY · CADASTRO' },
-    title: '📝 Complete o seu cadastro',
-    description: 'Leva menos de um minuto e libera tudo que a comunidade tem de melhor.',
-    thumbnail: { url: 'https://media.valorant-api.com/agents/7c8a4701-4de6-9355-b254-e09bc2a34b72/displayicon.png' },
-    fields: [
-      { name: '🎯 Lobbies', value: 'Entre nos grupos com o seu elo e pegue o código.', inline: true },
-      { name: '🔔 Chamados', value: 'Seja marcado quando procurarem alguém do seu elo.', inline: true },
-      { name: '🤝 Galera', value: 'Os cargos mostram quem joga o mesmo que você.', inline: true },
-      { name: '🎮 Valorant', value: 'Informe o seu **Riot ID** (`Nome#TAG`). O bot lê o seu rank, entrega o cargo de elo e atualiza sozinho. Guardamos só o seu Riot ID.' },
-      { name: '🙋‍♀️ Cadastro feminino', value: 'Use o botão próprio: abre um ticket privado para a moderação analisar.' },
-      { name: '🔄 Atualizar ou sair', value: 'Use o mesmo botão de cadastro para atualizar: o formulário abre com o que você já marcou. **Desvincular Valorant** remove o seu elo e apaga o vínculo.' },
-    ],
-    footer: { text: 'O cadastro é necessário para as funções do bot e ajuda a manter a comunidade organizada.' },
-  }],
-  components: [{ type: 1, components: [
+export const painelCadastro = () => ({ type: 4, data: painelV2({
+  intro: '## 📝 Complete o seu cadastro\nLeva menos de um minuto e libera tudo que a comunidade tem de melhor.',
+  secoes: [
+    '### O que você libera\n🎯 **Lobbies:** entre nos grupos com o seu elo e pegue o código.\n🔔 **Chamados:** seja marcado quando procurarem alguém do seu elo.\n🤝 **Galera:** os cargos mostram quem joga o mesmo que você.',
+    '### 🎮 Valorant\nInforme o seu **Riot ID** (`Nome#TAG`). O bot lê o seu rank, entrega o cargo de elo e atualiza sozinho. Guardamos só o seu Riot ID.',
+    '### 🙋‍♀️ Cadastro feminino\nUse o botão próprio: abre um ticket privado para a moderação analisar.',
+    '### 🔄 Atualizar ou sair\nUse o mesmo botão de cadastro para atualizar: o formulário abre com o que você já marcou. **Desvincular Valorant** remove o seu elo e apaga o vínculo.',
+  ],
+  rodape: 'O cadastro é necessário para as funções do bot e ajuda a manter a comunidade organizada.',
+  botoes: [
     { type: 2, style: 1, custom_id: 'cad:abrir', label: 'Preencher ou atualizar cadastro', emoji: { name: '📝' } },
     { type: 2, style: 2, custom_id: 'tk:abrir', label: 'Solicitar cadastro feminino', emoji: { name: '🙋‍♀️' } },
     { type: 2, style: 4, custom_id: 'val:desvincular', label: 'Desvincular Valorant', emoji: { name: '🧹' } },
-  ] }],
-} });
+  ],
+}) });
 
 // O cargo de avisos de live é escolhido no painel /admin.
 const grupos = (cargoLives) => ({
