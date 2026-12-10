@@ -49,15 +49,24 @@ const pos = (n) => MEDALHAS[n] ?? `**${n + 1}.**`;
 const SEM_DADOS = '*Ainda sem dados. Os números aparecem conforme o bot confere cada conta.*';
 
 const MIN_JOGOS = 5; // menos que isso distorce médias
-export function mensagemDesempenho(lista, agora = Date.now()) {
+
+// Posições dos três rankings (registros já ordenados). Usado pelo painel e pelos cargos semanais.
+export function classificar(lista) {
   const comDesemp = lista.filter((r) => r.desemp?.jogos >= MIN_JOGOS);
-  const kd = [...comDesemp].sort((a, b) => b.desemp.kd - a.desemp.kd).slice(0, 5)
+  return {
+    kd: [...comDesemp].sort((a, b) => b.desemp.kd - a.desemp.kd),
+    subiu: lista.filter((r) => r.v != null && r.semana && r.v - r.semana.base > 0).sort((a, b) => (b.v - b.semana.base) - (a.v - a.semana.base)),
+    vitorias: comDesemp.filter((r) => r.desemp.vitorias > 0)
+      .sort((a, b) => b.desemp.vitorias - a.desemp.vitorias || (b.desemp.vitorias / b.desemp.jogos) - (a.desemp.vitorias / a.desemp.jogos)),
+  };
+}
+export function mensagemDesempenho(lista, agora = Date.now()) {
+  const { kd: topKd, subiu: topSubiu, vitorias: topVit } = classificar(lista);
+  const kd = topKd.slice(0, 5)
     .map((r, n) => `${pos(n)} <@${r.discord}> · **${r.desemp.kd.toFixed(2)} K/D**\n-# ACS ${r.desemp.acs ?? '—'}  ·  HS ${r.desemp.hs ?? '—'}%`);
-  const subiu = lista.filter((r) => r.v != null && r.semana && r.v - r.semana.base > 0)
-    .sort((a, b) => (b.v - b.semana.base) - (a.v - a.semana.base)).slice(0, 5)
+  const subiu = topSubiu.slice(0, 5)
     .map((r, n) => `${pos(n)} <@${r.discord}> · **+${r.v - r.semana.base} RR**\n-# ${textoDoRank(r).replace(/^\S+ /, '').replace(/\*\*/g, '')}`);
-  const vitorias = comDesemp.filter((r) => r.desemp.vitorias > 0)
-    .sort((a, b) => b.desemp.vitorias - a.desemp.vitorias || (b.desemp.vitorias / b.desemp.jogos) - (a.desemp.vitorias / a.desemp.jogos)).slice(0, 5)
+  const vitorias = topVit.slice(0, 5)
     .map((r, n) => `${pos(n)} <@${r.discord}> · **${r.desemp.vitorias} ${r.desemp.vitorias === 1 ? 'vitória' : 'vitórias'}**\n-# ${r.desemp.jogos} partidas  ·  ${Math.round((r.desemp.vitorias / r.desemp.jogos) * 100)}% de vitórias`);
   const secao = (titulo, sub, linhas, vazio = SEM_DADOS) => ({ type: 10, content: `### ${titulo}\n-# ${sub}\n\n${linhas.join('\n') || vazio}` });
   const sep = { type: 14, divider: true, spacing: 2 };

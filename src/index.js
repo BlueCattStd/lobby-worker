@@ -164,6 +164,8 @@ export class Lobbies extends DurableObject {
   consultarValorant(id) { return valorant.consultar(this, id); }
   desvincularValorant(id) { return valorant.desvincular(this, id); }
   perfilValorant(d) { return valorant.perfil(this, d); }
+  registrarLobby(guild, user, tipo) { return valorant.registrarLobby(this, guild, user, tipo); }
+  criarConquistas(guild) { return valorant.criarConquistas(this, guild); }
   participaRanking(id) { return valorant.participaRanking(this, id); }
   definirRanking(id, participa) { return valorant.definirRanking(this, id, participa); }
   rankingStats(guild) { return valorant.rankingStats(this, guild); }
@@ -229,6 +231,14 @@ export class Lobbies extends DurableObject {
     }
     if (aviso) embed.fields = [...(embed.fields ?? []), { name: '⚠️ Atenção', value: aviso.replace(/^\n⚠️ /, '') }];
     return { embeds: [embed] };
+  }
+
+  async conquistasCriar(i) {
+    if (!(BigInt(i.member.permissions) & ADMINISTRADOR)) return { content: 'Só administradores podem criar as conquistas.' };
+    const r = await this.objeto('valorant').criarConquistas(i.guild_id);
+    if (!r.ok) return { content: `⚠️ ${r.erro}${r.criados ? ` (criei ${r.criados} antes de parar; rode de novo para continuar)` : ''}` };
+    const base = r.criados ? `✅ Criei **${r.criados}** cargos de conquista, logo abaixo do Radiante e acima de JOGOS.` : '✅ Todos os cargos de conquista já existem.';
+    return { content: r.aviso ? `${base}\n⚠️ ${r.aviso}` : base };
   }
 
   async confirmarDesvinculo(i) {
@@ -364,6 +374,7 @@ export class Lobbies extends DurableObject {
       const { id: msg } = await r.json().catch(() => ({}));
       const atual = await db.get(`lobby:${l.id}`);
       if (atual) await db.put(`lobby:${l.id}`, { ...atual, canal, msg });
+      this.ctx.waitUntil(this.objeto('valorant').registrarLobby(i.guild_id, user, 'criou'));
       const alarme = await db.getAlarm();
       if (!alarme || alarme > l.expira + 1000) await db.setAlarm(l.expira + 1000);
       return { resposta: privado(`Anúncio publicado em <#${canal}>.`) };
@@ -399,6 +410,7 @@ export class Lobbies extends DurableObject {
       if (!l.elos.some((e) => cargos.includes(ELOS[e][2])))
         return { resposta: privado('Seu elo não está entre os aceitos. Confira seus cargos.') };
       l.entraram.push(user);
+      this.ctx.waitUntil(this.objeto('valorant').registrarLobby(i.guild_id, user, 'entrou'));
       const lotou = l.entraram.length >= l.vagas;
       if (lotou) { await apagar(l); this.ctx.waitUntil(this.encerrarAnuncio(l, 'completo', true)); }
       else await db.put(`lobby:${l.id}`, l);
@@ -425,6 +437,7 @@ const objetoValorant = (env) => env.LOBBIES.get(env.LOBBIES.idFromName('valorant
 const DIFERIDAS = [
   [(i) => i.type === 5 && i.data.custom_id === 'pf:form', { type: 5, data: { flags: 64 } }, 'perfil'],
   [(i) => i.type === 2 && i.data.name === 'perfil', (i) => ({ type: 5, data: { flags: i.data.options?.find((o) => o.name === 'privado')?.value ? 64 : 0 } }), 'perfil'],
+  [(i) => i.type === 2 && i.data.name === 'conquistas-criar', { type: 5, data: { flags: 64 } }, 'conquistasCriar'],
   [(i) => i.type === 5 && i.data.custom_id === 'cad:form', { type: 5, data: { flags: 64 } }, 'cadastro'],
   [(i) => i.type === 3 && i.data.custom_id === 'val:confirmar', { type: 6 }, 'confirmarDesvinculo'],
 ];
@@ -474,6 +487,7 @@ export default {
             { type: 5, name: 'privado', description: 'Mostrar só para você? (padrão: não)' }] },
         { name: 'ranking', description: 'Mostra os rankings de desempenho da comunidade', contexts: [0],
           options: [{ type: 5, name: 'privado', description: 'Mostrar só para você? (padrão: não)' }] },
+        { name: 'conquistas-criar', description: 'Cria os cargos de conquista e os posiciona abaixo dos cargos de elo', default_member_permissions: '8', contexts: [0] },
         { name: 'ranking-stats', description: 'Cria o painel de rankings de desempenho (K/D, quem mais subiu, vitórias)', default_member_permissions: '8', contexts: [0],
           options: [{ type: 7, name: 'canal', description: 'Canal dos rankings', required: true, channel_types: [0, 5] }] },
         { name: 'configurar-log', description: 'Define o canal onde os lobbies encerrados são registrados', default_member_permissions: '8', contexts: [0],
@@ -486,7 +500,7 @@ export default {
         headers: { authorization: `Bot ${env.DISCORD_TOKEN}`, 'content-type': 'application/json' },
         body: JSON.stringify(comandos),
       });
-      return new Response(r.ok ? 'Comandos registrados: /painel, /cargos, /configurar, /configurar-log, /ranking, /ranking-stats, /live-teste, /perfil-valorant-painel e /perfil.' : `Erro ${r.status}: confira o token.`, { status: r.status });
+      return new Response(r.ok ? 'Comandos registrados: /painel, /cargos, /configurar, /configurar-log, /ranking, /ranking-stats, /conquistas-criar, /live-teste, /perfil-valorant-painel e /perfil.' : `Erro ${r.status}: confira o token.`, { status: r.status });
     }
     if (req.method !== 'POST') return new Response('ok');
     const corpo = await req.text();

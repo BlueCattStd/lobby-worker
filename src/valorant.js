@@ -1,6 +1,7 @@
 // Vínculo com o Valorant: lê o rank pela API da HenrikDev e mantém os cargos de elo.
 import { ELOS, aplicarValorant, removerValorant } from './elos.js';
-import { mensagemRanking, mensagemDesempenho } from './ranking.js';
+import { mensagemRanking, mensagemDesempenho, classificar } from './ranking.js';
+import { CONQUISTAS, PERMANENTES_DA_CONTA, CARGO_SUBSTITUIDO, criarCargos } from './conquistas.js';
 
 const HENRIK = 'https://api.henrikdev.xyz/valorant';
 const DISCORD = 'https://discord.com/api/v10';
@@ -89,6 +90,7 @@ async function atualizarRegistro(obj, rec) {
   rec.verificado = Date.now();
   rec.proximo = rec.verificado + INTERVALO;
   rec.falhas = 0;
+  await avaliarPermanentes(obj, rec).catch((e) => console.error('conquistas', e.message));
   await obj.ctx.storage.put(`v:${rec.discord}`, rec);
 }
 
@@ -135,6 +137,8 @@ export const vincular = (obj, { discord: id, guild, usuario, texto }) => naFila(
     rec.verificado = agora;
     rec.proximo = agora + INTERVALO;
     if (atual) await db.delete(`riot:${atual.puuid}`);
+    if (atual?.conq) rec.conq = atual.conq;
+    await avaliarPermanentes(obj, rec).catch((e) => console.error('conquistas', e.message));
     await db.put({ [`v:${id}`]: rec, [`riot:${rec.puuid}`]: id });
     return { ok: true, elo: rec.elo, nome: rec.nome, tag: rec.tag };
   } catch (e) {
@@ -148,6 +152,7 @@ export const desvincular = (obj, id) => naFila(obj, async () => {
   if (!rec) return { vinculado: false };
   const r = await ajustarCargos(obj, rec, removerValorant);
   if (r === 'erro') return { vinculado: true, ok: false }; // mantém o vínculo para tentar de novo
+  await tirarConquistasDaConta(obj, rec).catch((e) => console.error('conquistas', e.message));
   await apagar(obj, rec);
   return { vinculado: true, ok: true };
 });
@@ -172,8 +177,94 @@ export const cron = (obj) => naFila(obj, async () => {
     }
   }
   await atualizarDesempenho(obj).catch((e) => console.error('desempenho', e.message));
+  await atualizarSemanais(obj).catch((e) => console.error('semanais', e.message));
   await atualizarPaineisRanking(obj).catch((e) => console.error('ranking', e.message));
 });
+
+// ---- Conquistas por cargos ----
+const cargoDe = (obj, guild, chave) => obj.ctx.storage.get(`conq:${guild}`).then((c) => c?.[chave]);
+
+// Dá ou tira um cargo. Devolve true se não precisa tentar de novo (inclusive quando a pessoa saiu do servidor).
+async function mexerCargo(obj, guild, user, role, dar) {
+  const r = await discord(obj, dar ? 'PUT' : 'DELETE', `/guilds/${guild}/members/${user}/roles/${role}`);
+  if (r?.ok || r?.status === 404) return true;
+  console.error('conquista cargo', r?.status);
+  return false;
+}
+
+// Regras permanentes ligadas à conta. Só chamam o Discord uma vez por conquista.
+async function avaliarPermanentes(obj, rec) {
+  const cfg = await obj.ctx.storage.get(`conq:${rec.guild}`);
+  const agora = Date.now();
+  rec.desde ??= agora;
+  rec.eloInicial ??= rec.elo;
+  if (!cfg) return;
+  const idx = (e) => ELOS.findIndex((x) => x[0] === e);
+  const regras = {
+    vinculado: true,
+    promovido: idx(rec.eloInicial) >= 0 && idx(rec.elo) > idx(rec.eloInicial),
+    elite: idx(rec.elo) >= 7,
+    veterano: agora - rec.desde >= 30 * DIA,
+  };
+  rec.conq ??= [];
+  for (const [chave, ok] of Object.entries(regras)) {
+    if (ok && cfg[chave] && !rec.conq.includes(chave) && await mexerCargo(obj, rec.guild, rec.discord, cfg[chave], true)) rec.conq.push(chave);
+  }
+}
+
+async function tirarConquistasDaConta(obj, rec) {
+  const cfg = await obj.ctx.storage.get(`conq:${rec.guild}`);
+  if (!cfg) return;
+  for (const chave of PERMANENTES_DA_CONTA) if (cfg[chave]) await mexerCargo(obj, rec.guild, rec.discord, cfg[chave], false);
+}
+
+// Contagem de lobbies (criou/entrou) para Anfitrião e Parceiro de Squad.
+const METAS_LOBBY = { criou: ['anfitriao', 5], entrou: ['parceiro', 10] };
+export const registrarLobby = (obj, guild, user, tipo) => naFila(obj, async () => {
+  const chave = `cont:${user}`;
+  const c = (await obj.ctx.storage.get(chave)) ?? { criou: 0, entrou: 0, conq: [] };
+  c[tipo] += 1;
+  const [conquista, meta] = METAS_LOBBY[tipo];
+  const role = await cargoDe(obj, guild, conquista);
+  if (role && c[tipo] >= meta && !c.conq.includes(conquista) && await mexerCargo(obj, guild, user, role, true)) c.conq.push(conquista);
+  await obj.ctx.storage.put(chave, c);
+});
+
+// Cargos semanais: 1º, 2º e 3º de cada ranking. Quem perde a posição perde o cargo.
+async function atualizarSemanais(obj) {
+  const agora = Date.now();
+  for (const [chave, cfg] of await obj.ctx.storage.list({ prefix: 'conq:' })) {
+    const guild = chave.slice('conq:'.length);
+    const estado = (await obj.ctx.storage.get(`semanais:${guild}`)) ?? { em: 0, mapa: {}, removidos: [] };
+    if (agora - estado.em < INTERVALO_RANKING) continue;
+    const tops = classificar(await vinculos(obj, guild));
+    const novo = {};
+    for (const cat of ['kd', 'subiu', 'vitorias']) for (let n = 0; n < 3; n++) novo[`${cat}${n + 1}`] = tops[cat][n]?.discord ?? null;
+    for (const [k, quem] of Object.entries(novo)) {
+      const antes = estado.mapa[k] ?? null;
+      if (antes === quem || !cfg[k]) continue;
+      if (antes) await mexerCargo(obj, guild, antes, cfg[k], false);
+      if (quem) await mexerCargo(obj, guild, quem, cfg[k], true);
+    }
+    // Quem é 1º em algum ranking perde o cargo substituído; ao deixar de ser, recebe de volta.
+    const primeiros = new Set(['kd1', 'subiu1', 'vitorias1'].map((k) => novo[k]).filter(Boolean));
+    const removidos = new Set(estado.removidos ?? []);
+    for (const quem of primeiros) {
+      if (!removidos.has(quem) && await mexerCargo(obj, guild, quem, CARGO_SUBSTITUIDO, false)) removidos.add(quem);
+    }
+    for (const quem of [...removidos]) {
+      if (!primeiros.has(quem) && await mexerCargo(obj, guild, quem, CARGO_SUBSTITUIDO, true)) removidos.delete(quem);
+    }
+    await obj.ctx.storage.put(`semanais:${guild}`, { em: agora, mapa: novo, removidos: [...removidos] });
+  }
+}
+
+export const criarConquistas = async (obj, guild) => {
+  const atual = (await obj.ctx.storage.get(`conq:${guild}`)) ?? {};
+  const r = await criarCargos((m, c, b) => discord(obj, m, c, b), guild, atual);
+  if (r.mapa) await obj.ctx.storage.put(`conq:${guild}`, r.mapa);
+  return r;
+};
 
 // Estatísticas das últimas ranqueadas, para os rankings de desempenho. Poucas contas por minuto.
 const INTERVALO_DESEMPENHO = 6 * 3600 * 1000;
