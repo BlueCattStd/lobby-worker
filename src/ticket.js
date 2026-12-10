@@ -1,4 +1,6 @@
 // Ticket de cadastro feminino: canal privado entre a pessoa e a moderação.
+// Separador da seção SOCIAL: vai junto com os cargos +18 e Moças.
+export const SEPARADOR_SOCIAL = '1580707133975040031';
 export const CARGO_MULHER = '1578616229386522635';
 const CARGO_MODERADOR = '1577776248887976038';
 const CATEGORIA = '1578850755669004408';
@@ -67,6 +69,7 @@ export async function ticket(obj, i) {
       console.error('aprovar', r?.status, await r?.text());
       return privado('Não consegui dar o cargo. Confira a permissão e a posição do cargo do bot.');
     }
+    await obj.discord('PUT', `/guilds/${i.guild_id}/members/${alvo}/roles/${SEPARADOR_SOCIAL}`);
     return { type: 4, data: { content: `✅ Cadastro de <@${alvo}> aprovado por <@${user}>.`, allowed_mentions: { parse: [] } } };
   }
 

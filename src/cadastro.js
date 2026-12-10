@@ -1,9 +1,10 @@
 // Cadastro de membros: painel, formulário e cálculo dos cargos.
 import { painelV2, BANNERS } from './visual.js';
+import { CARGO_MULHER, SEPARADOR_SOCIAL } from './ticket.js';
 // O elo não é mais escolhido aqui: vem do Riot ID (veja valorant.js).
 const GRUPOS = {
   idade: {
-    label: 'Tem 18 anos ou mais?', obrigatorio: true,
+    label: 'Tem 18 anos ou mais?', obrigatorio: true, separador: SEPARADOR_SOCIAL,
     opcoes: [['sim', 'Sim', '1578616466557771926'], ['nao', 'Não', null]],
   },
   jogos: {
@@ -77,5 +78,8 @@ export function calcularCargos(atuais, respostas, cargoLives) {
     }
   }
   // Cargos que não fazem parte do cadastro (como o elo) são preservados.
-  return [...atuais.filter((c) => !gerenciados.has(c)), ...novos];
+  const final = [...atuais.filter((c) => !gerenciados.has(c)), ...novos];
+  // Quem tem o cargo Moças mantém o separador mesmo sem o +18.
+  if (final.includes(CARGO_MULHER) && !final.includes(SEPARADOR_SOCIAL)) final.push(SEPARADOR_SOCIAL);
+  return final;
 }
