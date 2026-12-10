@@ -4,6 +4,7 @@ import { ELOS, aplicarValorant, removerValorant } from './elos.js';
 const HENRIK = 'https://api.henrikdev.xyz/valorant';
 const DISCORD = 'https://discord.com/api/v10';
 const DIA = 24 * 3600 * 1000;
+const INTERVALO = 2 * 3600 * 1000; // de quanto em quanto tempo o elo de cada conta é conferido
 const LOTE = 6; // contas por minuto: cada uma custa até 2 dos 30 pedidos por minuto da chave básica
 const ESPERA_VINCULO = 60 * 1000;
 const ESPERA_ATUALIZAR = 10 * 60 * 1000;
@@ -63,9 +64,11 @@ function mensagemErro(e) {
 const consultarElo = async (obj, rec) => descobrirElo(await henrik(obj, `/v3/by-puuid/mmr/${rec.region}/pc/${rec.puuid}`));
 
 async function atualizarRegistro(obj, rec) {
+  const antes = rec.elo;
   rec.elo = (await consultarElo(obj, rec)) ?? rec.elo;
+  if (rec.elo !== antes) console.log('valorant elo mudou', rec.nome, antes, '->', rec.elo);
   rec.verificado = Date.now();
-  rec.proximo = rec.verificado + DIA;
+  rec.proximo = rec.verificado + INTERVALO;
   rec.falhas = 0;
   await obj.ctx.storage.put(`v:${rec.discord}`, rec);
 }
@@ -111,7 +114,7 @@ export const vincular = (obj, { discord: id, guild, usuario, texto }) => naFila(
     const rec = { discord: id, guild, usuario, nome: c.name, tag: c.tag, puuid: c.puuid, region: c.region, elo: null, falhas: 0 };
     rec.elo = await consultarElo(obj, rec);
     rec.verificado = agora;
-    rec.proximo = agora + DIA;
+    rec.proximo = agora + INTERVALO;
     if (atual) await db.delete(`riot:${atual.puuid}`);
     await db.put({ [`v:${id}`]: rec, [`riot:${rec.puuid}`]: id });
     return { ok: true, elo: rec.elo, nome: rec.nome, tag: rec.tag };
