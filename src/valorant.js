@@ -157,7 +157,9 @@ export const cron = (obj) => naFila(obj, async () => {
 // Resume as últimas partidas ranqueadas do jogador. Campos ausentes na resposta só deixam o dado de fora.
 function resumoPartidas(lista, puuid) {
   const t = { jogos: 0, vitorias: 0, abates: 0, mortes: 0, assist: 0, score: 0, rodadas: 0, dano: 0, cab: 0, corpo: 0, perna: 0, forma: [], agentes: {} };
-  for (const p of Array.isArray(lista) ? lista : []) {
+  const quando = (p) => Date.parse(p.metadata?.started_at ?? '') || 0;
+  const ordenada = [...(Array.isArray(lista) ? lista : [])].sort((a, b) => quando(b) - quando(a)); // mais recente primeiro
+  for (const p of ordenada) {
     const eu = (p.players?.all_players ?? p.players ?? []).find?.((x) => x.puuid === puuid);
     if (!eu) continue;
     const st = eu.stats ?? {};
@@ -175,9 +177,13 @@ function resumoPartidas(lista, puuid) {
   }
   if (!t.jogos) return null;
   const tiros = t.cab + t.corpo + t.perna;
-  const topo = Object.entries(t.agentes).sort((a, b) => b[1] - a[1])[0];
+  const ranking = Object.entries(t.agentes).sort((a, b) => b[1] - a[1]);
+  const topo = ranking[0];
+  const media = (n) => Math.round((n / t.jogos) * 10) / 10;
   return {
     jogos: t.jogos, vitorias: t.vitorias, forma: t.forma.join(' '),
+    mediaK: media(t.abates), mediaD: media(t.mortes), mediaA: media(t.assist),
+    agentes: ranking.slice(0, 3),
     kd: t.mortes ? t.abates / t.mortes : t.abates,
     acs: t.rodadas ? Math.round(t.score / t.rodadas) : null,
     adr: t.rodadas && t.dano ? Math.round(t.dano / t.rodadas) : null,

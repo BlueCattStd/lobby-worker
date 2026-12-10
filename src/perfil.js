@@ -11,7 +11,7 @@ export function painelPerfil(livre) {
   return {
     embeds: [{
       color: PADRAO,
-      title: 'Card do Jogador | Valorant',
+      title: '🔎 Perfil de Valorant',
       description: [
         'Veja o **mini card** de um jogador: rank atual, pico, nível e região.',
         '',
@@ -81,6 +81,66 @@ export function cartao(d, nomes) {
   return {
     embeds: [embed],
     components: [linha({ type: 2, style: 5, label: 'Ver no tracker.gg', url: `https://tracker.gg/valorant/profile/riot/${encodeURIComponent(`${d.nome}#${d.tag}`)}/overview` })],
+    allowed_mentions: { parse: [] },
+  };
+}
+
+// ---- Card novo (Components V2): banner, rank com barra de RR, estatísticas alinhadas e forma recente.
+const FLAG_V2 = 1 << 15;
+const FLAG_EFEMERO = 1 << 6;
+const texto = (content) => ({ type: 10, content });
+const divisor = () => ({ type: 14, divider: true, spacing: 1 });
+
+function barraRr(rr) {
+  const cheios = Math.max(0, Math.min(10, Math.round(rr / 10)));
+  return `${'▰'.repeat(cheios)}${'▱'.repeat(10 - cheios)}`;
+}
+
+const alinhar = (rotulo, valor) => `${rotulo.padEnd(5)} ${String(valor).padEnd(7)}`;
+
+export function cartaoV2(d, nomes, { efemero = true } = {}) {
+  const atual = nomeTier(d.tier, nomes);
+  const pico = nomeTier(d.pico, nomes);
+  const comBarra = atual && d.rr != null && !['imortal', 'radiante'].includes(atual.chave);
+  const variacao = d.variacao ? ` (${d.variacao > 0 ? '+' : ''}${d.variacao})` : '';
+  const linhasRank = atual
+    ? [`### ${atual.texto}`, d.rr != null ? `**${d.rr} RR**${variacao}${comBarra ? `  ${barraRr(d.rr)}` : ''}` : '', d.posicao ? `Posição #${d.posicao}` : ''].filter(Boolean)
+    : ['### Sem rank', '-# Ainda não terminou as partidas de classificação.'];
+  const quemE = [`## ${d.nome}#${d.tag}`, `-# ${[d.nivel != null ? `Nível ${d.nivel}` : '', d.regiao ? d.regiao.toUpperCase() : '', d.discord ? `<@${d.discord}>` : 'Discord não vinculado'].filter(Boolean).join(' · ')}`];
+  const cabecalho = { type: 9, components: [texto([...quemE, ...linhasRank].join('\n'))] };
+  if (d.tier?.id >= 3) cabecalho.accessory = { type: 11, media: { url: `${TIERS_ICONES}/${d.tier.id}/largeicon.png` } };
+  else cabecalho.accessory = { type: 11, media: { url: `${TIERS_ICONES}/0/largeicon.png` } };
+
+  const itens = [];
+  if (d.cartaoImg) itens.push({ type: 12, items: [{ media: { url: d.cartaoImg } }] });
+  itens.push(cabecalho);
+
+  const destaques = [];
+  if (pico) destaques.push(`**Pico**  ${pico.texto}`);
+  const r = d.recentes;
+  if (r?.agentes?.length) destaques.push(`**Agentes**  ${r.agentes.map(([nome, n]) => `${nome} ×${n}`).join(' · ')}`);
+  if (destaques.length) { itens.push(divisor()); itens.push(texto(destaques.join('\n'))); }
+
+  if (r) {
+    const taxa = Math.round((r.vitorias / r.jogos) * 100);
+    const forma = r.forma.split(' ').map((x) => (x === 'V' ? '🟩' : '🟥')).join('');
+    const col = [
+      `${alinhar('K/D', r.kd.toFixed(2))}${alinhar('ACS', r.acs ?? '—')}`,
+      `${alinhar('ADR', r.adr ?? '—')}${alinhar('HS', r.hs != null ? `${r.hs}%` : '—')}`,
+      r.mediaK != null ? `${'Média'} ${r.mediaK} / ${r.mediaD} / ${r.mediaA}  (K/D/A)` : '',
+    ].filter(Boolean).join('\n');
+    itens.push(divisor());
+    itens.push(texto([`**Últimas ${r.jogos} ranqueadas**  ·  ${r.vitorias}V ${r.jogos - r.vitorias}D  ·  ${taxa}%`, forma, '```', col, '```'].join('\n')));
+  }
+
+  itens.push(divisor());
+  const hora = new Date(d.em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
+  itens.push(texto(`-# Atualizado ${hora}`));
+  itens.push({ type: 1, components: [{ type: 2, style: 5, label: 'Ver no tracker.gg', url: `https://tracker.gg/valorant/profile/riot/${encodeURIComponent(`${d.nome}#${d.tag}`)}/overview` }] });
+
+  return {
+    flags: FLAG_V2 | (efemero ? FLAG_EFEMERO : 0),
+    components: [{ type: 17, accent_color: atual ? CORES[atual.chave] : PADRAO, components: itens }],
     allowed_mentions: { parse: [] },
   };
 }

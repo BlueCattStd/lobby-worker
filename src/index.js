@@ -6,7 +6,7 @@ import * as lives from './lives.js';
 import * as valorant from './valorant.js';
 import { aplicarValorant, nomeDoElo } from './elos.js';
 import { eloDe } from './valorant.js';
-import { painelPerfil, formularioPerfil, cartao } from './perfil.js';
+import { painelPerfil, formularioPerfil, cartao, cartaoV2 } from './perfil.js';
 
 const ELOS = {
   ferro: ['Ferro', '🌑', '1578616549277966436'],
@@ -134,7 +134,10 @@ export class Lobbies extends DurableObject {
     if (liberado > Date.now()) return { content: `Calma! Tente de novo <t:${Math.ceil(liberado / 1000)}:R>.` };
     await db.put(`pcd:${user}`, Date.now() + 15 * 1000);
     const r = await this.objeto('valorant').perfilValorant({ id: alvo, texto, livre: (await db.get('perfil:livre')) ?? true });
-    return r.ok ? cartao(r.dados, (t) => eloDe(t)) : { content: r.erro };
+    if (!r.ok) return { content: r.erro };
+    const efemero = i.type === 5 || Boolean(campos.privado);
+    // O card novo vai primeiro; se o Discord recusar, concluir() envia o card simples como reserva.
+    return { ...cartaoV2(r.dados, (t) => eloDe(t), { efemero }), alternativa: cartao(r.dados, (t) => eloDe(t)) };
   }
 
   async confirmarDesvinculo(i) {
@@ -309,10 +312,17 @@ async function concluir(i, env, metodo) {
     console.error(metodo, e.message);
     corpo = { content: 'Algo deu errado. Tente de novo em instantes.', components: [] };
   }
-  const r = await fetch(`${env.DISCORD_API ?? API}/webhooks/${i.application_id}/${i.token}/messages/@original`, {
-    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo),
-  });
-  if (!r.ok) console.error(metodo, 'resposta', r.status, await r.text());
+  const { alternativa, ...enviar } = corpo;
+  const url = `${env.DISCORD_API ?? API}/webhooks/${i.application_id}/${i.token}/messages/@original`;
+  const editar = (body) => fetch(url, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  let r = await editar(enviar);
+  if (!r.ok) {
+    console.error(metodo, 'resposta', r.status, await r.text());
+    if (alternativa) {
+      r = await editar(alternativa);
+      if (!r.ok) console.error(metodo, 'reserva', r.status, await r.text());
+    }
+  }
 }
 
 export default {
