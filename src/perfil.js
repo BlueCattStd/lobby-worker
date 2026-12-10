@@ -123,7 +123,7 @@ export function cartaoV2(d, nomes, { efemero = true } = {}) {
 
   if (r) {
     const taxa = Math.round((r.vitorias / r.jogos) * 100);
-    const forma = r.forma.split(' ').map((x) => (x === 'V' ? '🟩' : '🟥')).join('');
+    const forma = r.forma.split(' ').map((x) => (x === 'V' ? '🟩' : '🟥')).join(' ');
     const col = [
       `${alinhar('K/D', r.kd.toFixed(2))}${alinhar('ACS', r.acs ?? '—')}`,
       `${alinhar('ADR', r.adr ?? '—')}${alinhar('HS', r.hs != null ? `${r.hs}%` : '—')}`,
