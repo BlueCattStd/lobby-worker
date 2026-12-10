@@ -1,9 +1,9 @@
 // Ranking dos membros que vincularam o Valorant: monta a mensagem (cartão) e a ordenação.
 import { ELOS } from './elos.js';
-import { COR, TIERS_ICONES } from './visual.js';
+import { COR, TIERS_ICONES, BANNERS } from './visual.js';
 
-// Logo do Valorant (Wikimedia, versão PNG do SVG: o Discord não exibe SVG).
-const LOGO = 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/fc/Valorant_logo_-_pink_color_version.svg/512px-Valorant_logo_-_pink_color_version.svg.png';
+// Imagem do cabeçalho: ícone oficial do Radiante. Para usar uma logo própria, suba o PNG no repositório e troque o endereço.
+const LOGO = `${TIERS_ICONES}/27/largeicon.png`;
 
 const POR_ELO = (chave) => ELOS.findIndex((e) => e[0] === chave);
 
@@ -52,20 +52,21 @@ const MIN_JOGOS = 5; // menos que isso distorce médias
 export function mensagemDesempenho(lista, agora = Date.now()) {
   const comDesemp = lista.filter((r) => r.desemp?.jogos >= MIN_JOGOS);
   const kd = [...comDesemp].sort((a, b) => b.desemp.kd - a.desemp.kd).slice(0, 5)
-    .map((r, n) => `${pos(n)} <@${r.discord}> — **${r.desemp.kd.toFixed(2)} K/D** · ACS ${r.desemp.acs ?? '—'} · HS ${r.desemp.hs ?? '—'}%`);
+    .map((r, n) => `${pos(n)} <@${r.discord}> · **${r.desemp.kd.toFixed(2)} K/D**\n-# ACS ${r.desemp.acs ?? '—'}  ·  HS ${r.desemp.hs ?? '—'}%`);
   const subiu = lista.filter((r) => r.v != null && r.semana && r.v - r.semana.base > 0)
     .sort((a, b) => (b.v - b.semana.base) - (a.v - a.semana.base)).slice(0, 5)
-    .map((r, n) => `${pos(n)} <@${r.discord}> — **+${r.v - r.semana.base} RR** · ${textoDoRank(r).replace(/^\S+ /, '')}`);
+    .map((r, n) => `${pos(n)} <@${r.discord}> · **+${r.v - r.semana.base} RR**\n-# ${textoDoRank(r).replace(/^\S+ /, '').replace(/\*\*/g, '')}`);
   const vitorias = comDesemp.filter((r) => r.desemp.vitorias > 0)
     .sort((a, b) => b.desemp.vitorias - a.desemp.vitorias || (b.desemp.vitorias / b.desemp.jogos) - (a.desemp.vitorias / a.desemp.jogos)).slice(0, 5)
-    .map((r, n) => `${pos(n)} <@${r.discord}> — **${r.desemp.vitorias} ${r.desemp.vitorias === 1 ? 'vitória' : 'vitórias'}** em ${r.desemp.jogos} · ${Math.round((r.desemp.vitorias / r.desemp.jogos) * 100)}%`);
-  const secao = (titulo, sub, linhas) => ({ type: 10, content: `### ${titulo}\n-# ${sub}\n${linhas.join('\n') || SEM_DADOS}` });
+    .map((r, n) => `${pos(n)} <@${r.discord}> · **${r.desemp.vitorias} ${r.desemp.vitorias === 1 ? 'vitória' : 'vitórias'}**\n-# ${r.desemp.jogos} partidas  ·  ${Math.round((r.desemp.vitorias / r.desemp.jogos) * 100)}% de vitórias`);
+  const secao = (titulo, sub, linhas, vazio = SEM_DADOS) => ({ type: 10, content: `### ${titulo}\n-# ${sub}\n\n${linhas.join('\n') || vazio}` });
   const sep = { type: 14, divider: true, spacing: 2 };
   const itens = [
-    { type: 9, components: [{ type: 10, content: '## 📊 Ranking de desempenho\nOs melhores da comunidade nas partidas ranqueadas.' }], accessory: { type: 11, media: { url: LOGO } } },
-    sep, secao('🎯 Melhores de K/D', `Últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, kd),
-    sep, secao('📈 Quem mais subiu', 'RR ganho na semana · zera toda segunda', subiu),
-    sep, secao('🏅 Mais vitórias', 'Últimas 10 ranqueadas', vitorias),
+    { type: 12, items: [{ media: { url: BANNERS.ranking } }] },
+    { type: 9, components: [{ type: 10, content: '## 🏆 Top Players\nOs destaques da comunidade nas partidas ranqueadas. Será que você está aqui?' }], accessory: { type: 11, media: { url: LOGO } } },
+    sep, secao('🎯 Mira Cirúrgica', `Melhor K/D · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, kd),
+    sep, secao('🚀 Foguete da Semana', 'Quem mais subiu de RR · zera toda segunda', subiu, '*Ninguém subiu de RR ainda esta semana. Bora jogar ranqueada!*'),
+    sep, secao('👑 Máquina de Vencer', 'Mais vitórias · últimas 10 ranqueadas', vitorias),
     { type: 14, divider: true, spacing: 1 },
     { type: 10, content: `-# Atualizado <t:${Math.floor(agora / 1000)}:R> · Quer aparecer? Faça o cadastro e vincule o seu Valorant.` },
     { type: 1, components: [{ type: 2, style: 2, custom_id: 'cad:abrir', label: 'Entrar nos rankings', emoji: { name: '📝' } }] },
