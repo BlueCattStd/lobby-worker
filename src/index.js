@@ -55,33 +55,42 @@ function formulario() {
   ] } };
 }
 
-function anuncio(l, encerrado) {
-  const elos = l.elos.map((e) => `${ELOS[e][1]} ${ELOS[e][0]}`).join(' · ');
+// Anúncio do lobby no formato de cartão. marcar: texto com as menções dos elos (só na publicação inicial).
+function anuncio(l, encerrado, marcar) {
+  const elos = l.elos.map((e) => `${ELOS[e][1]} ${ELOS[e][0]}`).join('  ·  ');
   const publico = l.publico === 'mulheres' ? '💜 Só mulheres' : '🌐 Todo mundo';
   const maisAlto = ORDEM_ELOS.filter((e) => l.elos.includes(e)).pop();
   const estados = {
-    completo: ['🎉 Lobby completo', '**Grupo fechado!** Bom jogo a todos.', COR.sucesso],
+    completo: ['🎉 Lobby completo', 'Grupo fechado! Bom jogo a todos.', COR.sucesso],
     encerrado: ['🔒 Lobby encerrado', 'O anúncio foi encerrado.', COR.encerrado],
     expirado: ['⌛ Lobby expirado', 'O tempo do anúncio acabou.', COR.encerrado],
   };
-  const [titulo, texto, cor] = encerrado ? (estados[encerrado] ?? estados.encerrado) : ['🎯 Procurando gente para o lobby', null, COR.marca];
+  const [titulo, aviso, cor] = encerrado ? (estados[encerrado] ?? estados.encerrado) : ['🎯 Procurando gente para o lobby', null, COR.marca];
   const restantes = l.vagas - l.entraram.length;
-  const embed = {
-    color: cor,
-    title: titulo,
-    description: texto ?? `<@${l.dono}> precisa de **${restantes}** ${restantes === 1 ? 'pessoa' : 'pessoas'}\n${barraDeVagas(l.entraram.length, l.vagas)}  **${l.entraram.length}/${l.vagas}**`,
-    fields: [
-      { name: 'Elos aceitos', value: elos },
-      { name: 'Quem pode entrar', value: publico, inline: true },
-      ...(encerrado ? [{ name: 'Vagas', value: `${l.entraram.length}/${l.vagas}`, inline: true }] : [{ name: 'Expira', value: `<t:${Math.floor(l.expira / 1000)}:R>`, inline: true }]),
-    ],
-  };
-  if (l.nome) embed.author = { name: l.nome, ...(l.avatar && { icon_url: l.avatar }) };
-  if (!encerrado && maisAlto) embed.thumbnail = { url: iconeDoElo(maisAlto) };
-  if (!encerrado) embed.footer = { text: 'Clique em Entrar para receber o código do grupo' };
+  const dono = l.nome ? `**${l.nome}**` : `<@${l.dono}>`;
+  const intro = aviso
+    ? `## ${titulo}\n${dono} · ${aviso}`
+    : `## ${titulo}\n${dono} precisa de **${restantes}** ${restantes === 1 ? 'pessoa' : 'pessoas'} para completar.`;
+  const icone = encerrado ? l.avatar : (maisAlto ? iconeDoElo(maisAlto) : l.avatar);
+  const cabecalho = icone
+    ? { type: 9, components: [{ type: 10, content: intro }], accessory: { type: 11, media: { url: icone } } }
+    : { type: 10, content: intro };
+  const vagas = `### Vagas\n${barraDeVagas(l.entraram.length, l.vagas)}  **${l.entraram.length}/${l.vagas}**`
+    + (l.entraram.length ? `\n**Entraram:** ${l.entraram.map((u) => `<@${u}>`).join(' ')}` : '');
+  const itens = [
+    cabecalho,
+    { type: 14, divider: true, spacing: 2 }, { type: 10, content: vagas },
+    { type: 14, divider: true, spacing: 2 }, { type: 10, content: `### Elos aceitos\n${elos}` },
+    { type: 14, divider: true, spacing: 2 },
+    { type: 10, content: `### Quem pode entrar\n${publico}${encerrado ? '' : `\n### Expira\n<t:${Math.floor(l.expira / 1000)}:R>`}` },
+  ];
+  if (!encerrado) {
+    itens.push({ type: 14, divider: true, spacing: 1 }, { type: 10, content: '-# Clique em Entrar para receber o código do grupo' });
+    itens.push(linha({ ...botao(`lfg:entrar:${l.id}`, 'Entrar no lobby', 3), emoji: { name: '🎮' } }, { ...botao(`lfg:fechar:${l.id}`, 'Encerrar', 2), emoji: { name: '🔒' } }));
+  }
   return {
-    embeds: [embed],
-    components: encerrado ? [] : [linha(botao(`lfg:entrar:${l.id}`, 'Entrar', 3), botao(`lfg:fechar:${l.id}`, 'Encerrar', 2))],
+    flags: 1 << 15,
+    components: [...(marcar ? [{ type: 10, content: marcar }] : []), { type: 17, accent_color: cor, components: itens }],
     allowed_mentions: { parse: [] },
   };
 }
@@ -314,8 +323,7 @@ export class Lobbies extends DurableObject {
       const marcar = l.elos.map((e) => ELOS[e][2]);
       await db.put(`espera:${user}`, Date.now() + ESPERA);
       const r = await this.discord('POST', `/channels/${canal}/messages`, {
-        ...anuncio(l),
-        content: marcar.map((cargo) => `<@&${cargo}>`).join(' '),
+        ...anuncio(l, undefined, marcar.map((cargo) => `<@&${cargo}>`).join(' ')),
         allowed_mentions: { roles: marcar },
       });
       if (!r?.ok) {
