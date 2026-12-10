@@ -1,6 +1,9 @@
 // Ranking dos membros que vincularam o Valorant: monta a mensagem (cartão) e a ordenação.
 import { ELOS } from './elos.js';
-import { COR, MIKS, TIERS_ICONES } from './visual.js';
+import { COR, TIERS_ICONES } from './visual.js';
+
+// Logo do Valorant (Wikimedia, versão PNG do SVG: o Discord não exibe SVG).
+const LOGO = 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/fc/Valorant_logo_-_pink_color_version.svg/512px-Valorant_logo_-_pink_color_version.svg.png';
 
 const POR_ELO = (chave) => ELOS.findIndex((e) => e[0] === chave);
 
@@ -28,7 +31,7 @@ export function mensagemRanking(lista, agora = Date.now()) {
   const total = lista.filter((r) => POR_ELO(r.elo) >= 0).length;
   const vazio = '*Ninguém vinculou o Valorant ainda. Seja o primeiro!*';
   const topo = ordenados[0];
-  const icone = topo?.tier >= 3 ? `${TIERS_ICONES}/${topo.tier}/smallicon.png` : MIKS;
+  const icone = topo?.tier >= 3 ? `${TIERS_ICONES}/${topo.tier}/smallicon.png` : LOGO;
   const itens = [
     { type: 9, components: [{ type: 10, content: `## 🏆 Ranking Valorant\nOs melhores elos da comunidade.\n**${total}** ${total === 1 ? 'jogador' : 'jogadores'} no ranking.` }], accessory: { type: 11, media: { url: icone } } },
     { type: 14, divider: true, spacing: 2 },
@@ -59,7 +62,7 @@ export function mensagemDesempenho(lista, agora = Date.now()) {
   const secao = (titulo, sub, linhas) => ({ type: 10, content: `### ${titulo}\n-# ${sub}\n${linhas.join('\n') || SEM_DADOS}` });
   const sep = { type: 14, divider: true, spacing: 2 };
   const itens = [
-    { type: 9, components: [{ type: 10, content: '## 📊 Ranking de desempenho\nOs melhores da comunidade nas partidas ranqueadas.' }], accessory: { type: 11, media: { url: MIKS } } },
+    { type: 9, components: [{ type: 10, content: '## 📊 Ranking de desempenho\nOs melhores da comunidade nas partidas ranqueadas.' }], accessory: { type: 11, media: { url: LOGO } } },
     sep, secao('🎯 Melhores de K/D', `Últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, kd),
     sep, secao('📈 Quem mais subiu', 'RR ganho na semana · zera toda segunda', subiu),
     sep, secao('🏅 Mais vitórias', 'Últimas 10 ranqueadas', vitorias),
