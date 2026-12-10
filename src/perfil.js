@@ -12,7 +12,7 @@ const linha = (...components) => ({ type: 1, components });
 export function painelPerfil(livre) {
   return painelV2({
     banner: BANNERS.perfil,
-    intro: '## 🔎 Perfil de Valorant\nVeja o **mini card** de qualquer jogador: rank, pico, nível, região e as estatísticas das últimas ranqueadas.',
+    intro: '# Valorant Card - Perfil do Jogador\nVeja o **mini card** de qualquer jogador: rank, pico, nível, região e as estatísticas das últimas ranqueadas.',
     secoes: [
       `### Como usar\n**1.** Clique em **Pesquisar perfil**.\n**2.** Escolha um membro do servidor que vinculou o Valorant${livre ? ', **ou** digite um Riot ID (`Nome#TAG`)' : ''}.\n**3.** O card aparece só para você.`,
       `### Quer aparecer aqui?\nClique em **Fazer meu cadastro** e vincule o seu Riot ID.${livre ? ' Quem não vinculou só aparece se alguém digitar o Riot ID.' : ' Só aparecem jogadores que vincularam a conta.'}`,
