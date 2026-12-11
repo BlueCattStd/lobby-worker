@@ -48,7 +48,8 @@ const MEDALHAS = ['🥇', '🥈', '🥉'];
 const pos = (n) => MEDALHAS[n] ?? `**${n + 1}.**`;
 const SEM_DADOS = '*Ainda sem dados. Os números aparecem conforme o bot confere cada conta.*';
 
-const TOPO_PAINEL = 5;
+// O limite de 40 componentes do Discord: 3 por ranking, cada um com um botão para ver o card.
+const TOPO_PAINEL = 3;
 const MIN_JOGOS = 5; // menos que isso distorce médias
 
 // Posições dos três rankings (registros já ordenados). Usado pelo painel e pelos cargos semanais.
@@ -71,16 +72,20 @@ export function mensagemDesempenho(lista, agora = Date.now()) {
   const subiu = linhas('subiu', (r) => `**+${r.v - r.semana.base} RR**\n-# ${textoDoRank(r).replace(/^\S+ /, '').replace(/\*\*/g, '')}`);
   const vitorias = linhas('vitorias', (r) => `**${r.desemp.vitorias} ${r.desemp.vitorias === 1 ? 'vitória' : 'vitórias'}**\n-# ${r.desemp.jogos} partidas  ·  ${Math.round((r.desemp.vitorias / r.desemp.jogos) * 100)}% de vitórias`);
   const acs = linhas('acs', (r) => `**${r.desemp.acs} ACS**\n-# K/D ${r.desemp.kd.toFixed(2)}  ·  HS ${r.desemp.hs ?? '—'}%`);
+  const botoes = (cat) => {
+    const lista = top[cat].slice(0, TOPO_PAINEL).map((r, n) => ({ type: 2, style: 2, custom_id: `rk:ver:${r.discord}`, label: String(r.nome).slice(0, 30), emoji: { name: MEDALHAS[n] } }));
+    return lista.length ? [{ type: 1, components: lista }] : [];
+  };
   const secao = (titulo, sub, ls, vazio = SEM_DADOS) => ({ type: 10, content: `### ${titulo}\n-# ${sub}\n\n${ls.join('\n') || vazio}` });
   const sep = { type: 14, divider: true, spacing: 2 };
   const itens = [
     { type: 12, items: [{ media: { url: BANNERS.ranking } }] },
     { type: 9, components: [{ type: 10, content: '## 🏆 Top Players\nOs destaques da comunidade nas partidas ranqueadas. Quem está em 1º leva a conquista e a perde se alguém passar à frente.' }], accessory: { type: 11, media: { url: LOGO } } },
-    sep, secao('🎯 Headhunter', `Mais headshots (HS%) · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, hs),
-    sep, secao('💀 Ceifador', `Melhor K/D · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, kd),
-    sep, secao('🚀 Foguete', 'Quem mais subiu de RR · zera toda segunda', subiu, '*Ninguém subiu de RR ainda esta semana. Bora jogar ranqueada!*'),
-    sep, secao('🏆 Win Machine', 'Mais vitórias · últimas 10 ranqueadas', vitorias),
-    sep, secao('🩹 Machuca mas Não Mata', 'Maior ACS (dano e pontos por round) · últimas 10 ranqueadas', acs),
+    sep, secao('🎯 Headhunter', `Mais headshots (HS%) · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, hs), ...botoes('hs'),
+    sep, secao('💀 Ceifador', `Melhor K/D · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, kd), ...botoes('kd'),
+    sep, secao('🚀 Foguete', 'Quem mais subiu de RR · zera toda segunda', subiu, '*Ninguém subiu de RR ainda esta semana. Bora jogar ranqueada!*'), ...botoes('subiu'),
+    sep, secao('🏆 Win Machine', 'Mais vitórias · últimas 10 ranqueadas', vitorias), ...botoes('vitorias'),
+    sep, secao('🩹 Machuca mas Não Mata', 'Maior ACS (dano e pontos por round) · últimas 10 ranqueadas', acs), ...botoes('acs'),
     { type: 14, divider: true, spacing: 1 },
     { type: 10, content: `-# Atualizado <t:${Math.floor(agora / 1000)}:R> · Quer aparecer? Faça o cadastro e vincule o seu Valorant.` },
     { type: 1, components: [{ type: 2, style: 2, custom_id: 'cad:abrir', label: 'Entrar nos rankings', emoji: { name: '📝' } }] },

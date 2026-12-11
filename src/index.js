@@ -186,6 +186,8 @@ export class Lobbies extends DurableObject {
       const v = Object.fromEntries((i.data.components ?? []).map(({ component: c }) => [c.custom_id, c.values ?? c.value]));
       id = v.jogador?.[0];
       texto = String(v.riot ?? '').trim();
+    } else if (i.type === 3) {
+      id = i.data.custom_id.split(':')[2];
     } else {
       const o = Object.fromEntries((i.data.options ?? []).map((x) => [x.name, x.value]));
       id = o.jogador; texto = String(o.riot ?? '').trim(); efemero = !!o.privado;
@@ -437,6 +439,7 @@ const objetoValorant = (env) => env.LOBBIES.get(env.LOBBIES.idFromName('valorant
 
 // Respostas que podem passar de 3 segundos: o Discord recebe um "aguarde" na hora e a resposta final vem depois.
 const DIFERIDAS = [
+  [(i) => i.type === 3 && i.data.custom_id?.startsWith('rk:ver:'), { type: 5, data: { flags: 64 } }, 'perfil'],
   [(i) => i.type === 5 && i.data.custom_id === 'pf:form', { type: 5, data: { flags: 64 } }, 'perfil'],
   [(i) => i.type === 2 && i.data.name === 'perfil', (i) => ({ type: 5, data: { flags: i.data.options?.find((o) => o.name === 'privado')?.value ? 64 : 0 } }), 'perfil'],
   [(i) => i.type === 2 && i.data.name === 'conquistas-criar', { type: 5, data: { flags: 64 } }, 'conquistasCriar'],
