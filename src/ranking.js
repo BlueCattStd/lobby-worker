@@ -87,7 +87,7 @@ const sep = (spacing = 2) => ({ type: 14, divider: true, spacing });
 export function mensagemIntro() {
   return v2(COR.marca, [
     { type: 12, items: [{ media: { url: BANNERS.ranking } }] },
-    { type: 9, components: [{ type: 10, content: '## 🏆 Top Players\nOs destaques da ranqueada. Quem está em 1º leva a conquista.' }],
+    { type: 9, components: [{ type: 10, content: '## 🏆 Ranking da Comunidade\nOs destaques da ranqueada. Quem está em 1º leva a conquista.' }],
       accessory: { type: 2, style: 2, custom_id: 'cad:abrir', label: 'Entrar nos rankings', emoji: { name: '📝' } } },
   ]);
 }
