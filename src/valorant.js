@@ -230,6 +230,8 @@ export const registrarLobby = (obj, guild, user, tipo) => naFila(obj, async () =
   await obj.ctx.storage.put(chave, c);
 });
 
+const SEMANAIS = CONQUISTAS.filter((c) => c.semanal).map((c) => c.chave);
+
 // Cargos semanais: 1º, 2º e 3º de cada ranking. Quem perde a posição perde o cargo.
 async function atualizarSemanais(obj) {
   const agora = Date.now();
@@ -240,11 +242,23 @@ async function atualizarSemanais(obj) {
     const tops = classificar(await vinculos(obj, guild));
     const novo = {};
     for (const cat of ['kd', 'subiu', 'vitorias']) for (let n = 0; n < 3; n++) novo[`${cat}${n + 1}`] = tops[cat][n]?.discord ?? null;
-    for (const [k, quem] of Object.entries(novo)) {
-      const antes = estado.mapa[k] ?? null;
-      if (antes === quem || !cfg[k]) continue;
-      if (antes) await mexerCargo(obj, guild, antes, cfg[k], false);
-      if (quem) await mexerCargo(obj, guild, quem, cfg[k], true);
+    // Confere o que cada pessoa realmente tem no Discord e corrige a diferença. Assim uma falha
+    // passada (cargo que não saiu) é consertada no ciclo seguinte, sem depender do histórico.
+    const todos = await vinculos(obj, guild);
+    const envolvidos = new Set([...Object.values(estado.mapa), ...Object.values(novo)].filter(Boolean));
+    // Algumas outras contas por ciclo, em rodízio, para achar sobras antigas.
+    const outros = todos.map((r) => r.discord).filter((id) => !envolvidos.has(id));
+    const cursor = (estado.cursor ?? 0) % Math.max(outros.length, 1);
+    const extras = outros.slice(cursor, cursor + 5);
+    for (const quem of [...envolvidos, ...extras]) {
+      const desejados = new Set(Object.entries(novo).filter(([, u]) => u === quem).map(([k]) => k));
+      const g = await discord(obj, 'GET', `/guilds/${guild}/members/${quem}`);
+      if (!g?.ok) continue;
+      const { roles } = await g.json();
+      for (const k of SEMANAIS) {
+        if (!cfg[k]) continue;
+        if (roles.includes(cfg[k]) !== desejados.has(k)) await mexerCargo(obj, guild, quem, cfg[k], desejados.has(k));
+      }
     }
     // Quem é 1º em algum ranking perde o cargo substituído; ao deixar de ser, recebe de volta.
     const primeiros = new Set(['kd1', 'subiu1', 'vitorias1'].map((k) => novo[k]).filter(Boolean));
@@ -260,7 +274,7 @@ async function atualizarSemanais(obj) {
     for (const quem of [...removidos]) {
       if (!primeiros.has(quem) && await mexerCargo(obj, guild, quem, CARGO_SUBSTITUIDO, true)) removidos.delete(quem);
     }
-    await obj.ctx.storage.put(`semanais:${guild}`, { em: agora, mapa: novo, removidos: [...removidos] });
+    await obj.ctx.storage.put(`semanais:${guild}`, { em: agora, mapa: novo, removidos: [...removidos], cursor: cursor + 5 });
   }
 }
 
