@@ -237,7 +237,9 @@ export class Lobbies extends DurableObject {
     if (!(BigInt(i.member.permissions) & ADMINISTRADOR)) return { content: 'Só administradores podem criar as conquistas.' };
     const r = await this.objeto('valorant').criarConquistas(i.guild_id);
     if (!r.ok) return { content: `⚠️ ${r.erro}${r.criados ? ` (criei ${r.criados} antes de parar; rode de novo para continuar)` : ''}` };
-    const base = r.criados ? `✅ Criei **${r.criados}** cargos de conquista, logo abaixo do Radiante e acima de JOGOS.` : '✅ Todos os cargos de conquista já existem.';
+    const partes = [r.criados ? `✅ Criei **${r.criados}** cargos de conquista, logo abaixo do Radiante e acima de JOGOS.` : '✅ Todos os cargos de conquista já existem.'];
+    if (r.atualizados) partes.push(`✏️ Atualizei nome, cor e exibição de **${r.atualizados}** cargos.`);
+    const base = partes.join('\n');
     return { content: r.aviso ? `${base}\n⚠️ ${r.aviso}` : base };
   }
 

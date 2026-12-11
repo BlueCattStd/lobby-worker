@@ -1,7 +1,7 @@
 // Vínculo com o Valorant: lê o rank pela API da HenrikDev e mantém os cargos de elo.
 import { ELOS, aplicarValorant, removerValorant } from './elos.js';
 import { mensagemRanking, mensagemDesempenho, classificar } from './ranking.js';
-import { CONQUISTAS, PERMANENTES_DA_CONTA, CARGO_SUBSTITUIDO, POSICOES_SEMANAIS, SEMANAIS_TODOS, criarCargos } from './conquistas.js';
+import { CONQUISTAS, PERMANENTES_DA_CONTA, CARGO_SUBSTITUIDO, POSICOES_SEMANAIS, SEMANAIS_TODOS, CATEGORIAS_SEMANAIS, CHAVES_PRIMEIRO, criarCargos } from './conquistas.js';
 
 const HENRIK = 'https://api.henrikdev.xyz/valorant';
 const DISCORD = 'https://discord.com/api/v10';
@@ -239,7 +239,7 @@ async function atualizarSemanais(obj) {
     if (agora - estado.em < INTERVALO_RANKING) continue;
     const tops = classificar(await vinculos(obj, guild));
     const novo = {};
-    for (const cat of ['kd', 'subiu', 'vitorias']) for (let n = 0; n < POSICOES_SEMANAIS; n++) novo[`${cat}${n + 1}`] = tops[cat][n]?.discord ?? null;
+    for (const cat of CATEGORIAS_SEMANAIS) for (let n = 0; n < POSICOES_SEMANAIS; n++) novo[`${cat}${n + 1}`] = tops[cat][n]?.discord ?? null;
     // Confere o que cada pessoa realmente tem no Discord e corrige a diferença. Assim uma falha
     // passada (cargo que não saiu) é consertada no ciclo seguinte, sem depender do histórico.
     const todos = await vinculos(obj, guild);
@@ -259,7 +259,7 @@ async function atualizarSemanais(obj) {
       }
     }
     // Quem é 1º em algum ranking perde o cargo substituído; ao deixar de ser, recebe de volta.
-    const primeiros = new Set(['kd1', 'subiu1', 'vitorias1'].map((k) => novo[k]).filter(Boolean));
+    const primeiros = new Set(CHAVES_PRIMEIRO.map((k) => novo[k]).filter(Boolean));
     const removidos = new Set(estado.removidos ?? []);
     for (const quem of primeiros) {
       if (removidos.has(quem)) continue;
