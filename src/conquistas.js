@@ -3,6 +3,12 @@ import { SEPARADOR_JOGOS } from './elos.js';
 
 const OURO = 0xf5c542, PRATA = 0xc9ced6, BRONZE = 0xd98e4a;
 
+// Quantas posições de cada ranking semanal ganham cargo (1 = só o primeiro; 3 = top 3).
+export const POSICOES_SEMANAIS = 1;
+export const CATEGORIAS_SEMANAIS = ['kd', 'subiu', 'vitorias'];
+// Todas as chaves possíveis, para limpar sobras de posições que deixaram de existir.
+export const SEMANAIS_TODOS = CATEGORIAS_SEMANAIS.flatMap((c) => [1, 2, 3].map((n) => `${c}${n}`));
+
 // Permanentes: dependem da conta ou da atividade. Semanais: acompanham o ranking.
 export const CONQUISTAS = [
   { chave: 'vinculado', nome: '🔗 Vinculado', cor: 0xff4655 },
@@ -12,7 +18,7 @@ export const CONQUISTAS = [
   { chave: 'anfitriao', nome: '🎮 Anfitrião', cor: 0x2ec4b6 },
   { chave: 'parceiro', nome: '🤝 Parceiro de Squad', cor: 0x4cc9f0 },
   ...[['kd', '🎯 Mira Cirúrgica'], ['subiu', '🚀 Foguete da Semana'], ['vitorias', '👑 Máquina de Vencer']].flatMap(([cat, nome]) =>
-    [[1, OURO], [2, PRATA], [3, BRONZE]].map(([n, cor]) => ({ chave: `${cat}${n}`, nome: `${nome} · ${n}º`, cor, semanal: true, primeiro: n === 1 }))),
+    [[1, OURO], [2, PRATA], [3, BRONZE]].slice(0, POSICOES_SEMANAIS).map(([n, cor]) => ({ chave: `${cat}${n}`, nome: `${nome} · ${n}º`, cor, semanal: true, primeiro: n === 1 }))),
 ];
 
 // Cargo que a pessoa perde enquanto for 1º colocado em algum ranking semanal, e recebe de volta depois.
