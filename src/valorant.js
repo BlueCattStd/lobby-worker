@@ -1,6 +1,6 @@
 // Vínculo com o Valorant: lê o rank pela API da HenrikDev e mantém os cargos de elo.
 import { ELOS, aplicarValorant, removerValorant } from './elos.js';
-import { mensagemRanking, mensagemDesempenho, classificar } from './ranking.js';
+import { mensagemRanking, mensagemIntro, mensagemCategoria, ORDEM_RANKINGS, classificar } from './ranking.js';
 import { CONQUISTAS, PERMANENTES_DA_CONTA, CARGO_SUBSTITUIDO, POSICOES_SEMANAIS, SEMANAIS_TODOS, CATEGORIAS_SEMANAIS, CHAVES_PRIMEIRO, criarCargos } from './conquistas.js';
 
 const HENRIK = 'https://api.henrikdev.xyz/valorant';
@@ -405,17 +405,27 @@ export const definirRanking = async (obj, id, participa) => (participa ? obj.ctx
 
 export const ranking = async (obj, guild) => mensagemRanking(await vinculos(obj, guild));
 
-const montar = (tipo, lista, agora) => (tipo === 'stats' ? mensagemDesempenho(lista, agora) : mensagemRanking(lista, agora));
+export const rankingStats = async (obj, guild, cat = 'hs') => mensagemCategoria(cat, await vinculos(obj, guild));
 
-export const rankingStats = async (obj, guild) => mensagemDesempenho(await vinculos(obj, guild));
-
-// tipo: 'elo' ou 'stats'. Cada servidor pode ter um painel de cada.
-export const painelRanking = async (obj, guild, canal, tipo = 'elo') => {
-  const r = await discord(obj, 'POST', `/channels/${canal}/messages`, montar(tipo, await vinculos(obj, guild), Date.now()));
-  if (!r?.ok) { console.error('ranking painel', r?.status, await r?.text()); return { ok: false }; }
-  const { id } = await r.json();
-  await obj.ctx.storage.put(`ranking:${guild}:${tipo}`, { canal, msg: id, em: Date.now() });
-  return { ok: true };
+// Painel de desempenho: uma mensagem de abertura e uma por ranking. Refazer o comando apaga o painel anterior.
+export const painelRanking = async (obj, guild, canal) => {
+  const chave = `ranking:${guild}:stats`;
+  const antigo = await obj.ctx.storage.get(chave);
+  if (antigo) {
+    for (const id of Object.values(antigo.msgs ?? { x: antigo.msg })) if (id) await discord(obj, 'DELETE', `/channels/${antigo.canal}/messages/${id}`);
+  }
+  const lista = await vinculos(obj, guild);
+  const msgs = {};
+  const publicar = async (nome, corpo) => {
+    const r = await discord(obj, 'POST', `/channels/${canal}/messages`, corpo);
+    if (!r?.ok) { console.error('ranking painel', r?.status, await r?.text()); return false; }
+    msgs[nome] = (await r.json()).id;
+    return true;
+  };
+  let ok = await publicar('intro', mensagemIntro());
+  for (const cat of ORDEM_RANKINGS) if (ok) ok = await publicar(cat, mensagemCategoria(cat, lista));
+  await obj.ctx.storage.put(chave, { canal, msgs, em: Date.now() });
+  return { ok };
 };
 
 async function atualizarPaineisRanking(obj) {
@@ -423,7 +433,20 @@ async function atualizarPaineisRanking(obj) {
   for (const [chave, cfg] of await obj.ctx.storage.list({ prefix: 'ranking:' })) {
     if (agora - cfg.em < INTERVALO_RANKING) continue;
     const [, guild, tipo = 'elo'] = chave.split(':');
-    const r = await discord(obj, 'PATCH', `/channels/${cfg.canal}/messages/${cfg.msg}`, montar(tipo, await vinculos(obj, guild), agora));
+    if (tipo === 'stats') {
+      if (!cfg.msgs) { await obj.ctx.storage.delete(chave); continue; } // painel de versão antiga: rode o comando de novo
+      const lista = await vinculos(obj, guild);
+      for (const cat of ORDEM_RANKINGS) {
+        if (!cfg.msgs[cat]) continue;
+        const r = await discord(obj, 'PATCH', `/channels/${cfg.canal}/messages/${cfg.msgs[cat]}`, mensagemCategoria(cat, lista, agora));
+        if (r?.status === 404) delete cfg.msgs[cat];
+        else if (!r?.ok) console.error('ranking atualizar', cat, r?.status);
+      }
+      if (!ORDEM_RANKINGS.some((c) => cfg.msgs[c])) { await obj.ctx.storage.delete(chave); continue; }
+      await obj.ctx.storage.put(chave, { ...cfg, em: agora });
+      continue;
+    }
+    const r = await discord(obj, 'PATCH', `/channels/${cfg.canal}/messages/${cfg.msg}`, mensagemRanking(await vinculos(obj, guild), agora));
     if (r?.status === 404) { await obj.ctx.storage.delete(chave); continue; }
     if (!r?.ok) console.error('ranking atualizar', r?.status);
     await obj.ctx.storage.put(chave, { ...cfg, em: agora });

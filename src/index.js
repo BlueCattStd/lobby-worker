@@ -168,7 +168,7 @@ export class Lobbies extends DurableObject {
   criarConquistas(guild) { return valorant.criarConquistas(this, guild); }
   participaRanking(id) { return valorant.participaRanking(this, id); }
   definirRanking(id, participa) { return valorant.definirRanking(this, id, participa); }
-  rankingStats(guild) { return valorant.rankingStats(this, guild); }
+  rankingStats(guild, cat) { return valorant.rankingStats(this, guild, cat); }
   painelRankingValorant(guild, canal, tipo) { return valorant.painelRanking(this, guild, canal, tipo); }
   cronValorant() { return valorant.cron(this); }
   painelValorant(metodo, rota, dados) { return valorant.painel(this, metodo, rota, dados); }
@@ -284,7 +284,8 @@ export class Lobbies extends DurableObject {
       if (agora - ((await db.get(`rcd:${user}`)) ?? 0) < 20000) return { resposta: privado('Calma! Espere alguns segundos para ver o ranking de novo.') };
       await db.put(`rcd:${user}`, agora);
       const privadoOpt = i.data.options?.find((o) => o.name === 'privado')?.value;
-      const msg = await this.objeto('valorant').rankingStats(i.guild_id);
+      const cat = i.data.options?.find((o) => o.name === 'ranking')?.value ?? 'hs';
+      const msg = await this.objeto('valorant').rankingStats(i.guild_id, cat);
       return { resposta: { type: 4, data: { ...msg, flags: msg.flags | (privadoOpt ? 64 : 0) } } };
     }
     if (i.type === 2 && i.data.name === 'ranking-stats') {
@@ -491,7 +492,10 @@ export default {
             { type: 3, name: 'riot', description: 'Ou um Riot ID (Nome#TAG)', max_length: 22 },
             { type: 5, name: 'privado', description: 'Mostrar só para você? (padrão: não)' }] },
         { name: 'ranking', description: 'Mostra os rankings de desempenho da comunidade', contexts: [0],
-          options: [{ type: 5, name: 'privado', description: 'Mostrar só para você? (padrão: não)' }] },
+          options: [
+            { type: 3, name: 'ranking', description: 'Qual ranking mostrar', choices: [['hs', '🎯 Headhunter (HS%)'], ['kd', '💀 Ceifador (K/D)'], ['subiu', '🚀 Foguete (RR da semana)'], ['vitorias', '🏆 Win Machine (vitórias)'], ['acs', '🩹 Machuca mas Não Mata (ACS)']].map(([value, name]) => ({ name, value })) },
+            { type: 5, name: 'privado', description: 'Mostrar só para você? (padrão: não)' },
+          ] },
         { name: 'conquistas-criar', description: 'Cria os cargos de conquista e os posiciona abaixo dos cargos de elo', default_member_permissions: '8', contexts: [0] },
         { name: 'ranking-stats', description: 'Cria o painel de rankings de desempenho (K/D, quem mais subiu, vitórias)', default_member_permissions: '8', contexts: [0],
           options: [{ type: 7, name: 'canal', description: 'Canal dos rankings', required: true, channel_types: [0, 5] }] },

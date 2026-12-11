@@ -43,13 +43,11 @@ export function mensagemRanking(lista, agora = Date.now()) {
   return { flags: 1 << 15, components: [{ type: 17, accent_color: COR.marca, components: itens }], allowed_mentions: { parse: [] } };
 }
 
-// ---- Painel de desempenho: três rankings separados no mesmo cartão.
+// ---- Painéis de desempenho: uma mensagem por ranking.
 const MEDALHAS = ['🥇', '🥈', '🥉'];
 const pos = (n) => MEDALHAS[n] ?? `**${n + 1}.**`;
 const SEM_DADOS = '*Ainda sem dados. Os números aparecem conforme o bot confere cada conta.*';
 
-// O limite de 40 componentes do Discord: 3 por ranking, cada um com um botão para ver o card.
-const TOPO_PAINEL = 3;
 const MIN_JOGOS = 5; // menos que isso distorce médias
 
 // Posições dos três rankings (registros já ordenados). Usado pelo painel e pelos cargos semanais.
@@ -64,31 +62,51 @@ export function classificar(lista) {
       .sort((a, b) => b.desemp.vitorias - a.desemp.vitorias || (b.desemp.vitorias / b.desemp.jogos) - (a.desemp.vitorias / a.desemp.jogos)),
   };
 }
-export function mensagemDesempenho(lista, agora = Date.now()) {
-  const top = classificar(lista);
-  const linhas = (cat, formatar) => top[cat].slice(0, TOPO_PAINEL).map((r, n) => `${pos(n)} <@${r.discord}> · ${formatar(r)}`);
-  const kd = linhas('kd', (r) => `**${r.desemp.kd.toFixed(2)} K/D**\n-# ${r.desemp.jogos} partidas  ·  ACS ${r.desemp.acs ?? '—'}  ·  HS ${r.desemp.hs ?? '—'}%`);
-  const hs = linhas('hs', (r) => `**${r.desemp.hs}% HS**\n-# K/D ${r.desemp.kd.toFixed(2)}  ·  ACS ${r.desemp.acs ?? '—'}`);
-  const subiu = linhas('subiu', (r) => `**+${r.v - r.semana.base} RR**\n-# ${textoDoRank(r).replace(/^\S+ /, '').replace(/\*\*/g, '')}`);
-  const vitorias = linhas('vitorias', (r) => `**${r.desemp.vitorias} ${r.desemp.vitorias === 1 ? 'vitória' : 'vitórias'}**\n-# ${r.desemp.jogos} partidas  ·  ${Math.round((r.desemp.vitorias / r.desemp.jogos) * 100)}% de vitórias`);
-  const acs = linhas('acs', (r) => `**${r.desemp.acs} ACS**\n-# K/D ${r.desemp.kd.toFixed(2)}  ·  HS ${r.desemp.hs ?? '—'}%`);
-  const botoes = (cat) => {
-    const lista = top[cat].slice(0, TOPO_PAINEL).map((r, n) => ({ type: 2, style: 2, custom_id: `rk:ver:${r.discord}`, label: String(r.nome).slice(0, 30), emoji: { name: MEDALHAS[n] } }));
-    return lista.length ? [{ type: 1, components: lista }] : [];
-  };
-  const secao = (titulo, sub, ls, vazio = SEM_DADOS) => ({ type: 10, content: `### ${titulo}\n-# ${sub}\n\n${ls.join('\n') || vazio}` });
-  const sep = { type: 14, divider: true, spacing: 2 };
-  const itens = [
+const TOPO_PAINEL = 10; // cada ranking tem a sua mensagem: 10 linhas × 3 componentes cabem nos 40 do Discord
+
+// Cada ranking: título, critério, cor do cartão e como mostrar uma linha.
+export const RANKINGS = {
+  hs: { titulo: '🎯 Headhunter', criterio: `Mais headshots (HS%) · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, cor: 0xff4655,
+    linha: (r) => `**${r.desemp.hs}% HS**\n-# K/D ${r.desemp.kd.toFixed(2)}  ·  ACS ${r.desemp.acs ?? '—'}` },
+  kd: { titulo: '💀 Ceifador', criterio: `Melhor K/D · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, cor: 0x9b59b6,
+    linha: (r) => `**${r.desemp.kd.toFixed(2)} K/D**\n-# ${r.desemp.jogos} partidas  ·  ACS ${r.desemp.acs ?? '—'}  ·  HS ${r.desemp.hs ?? '—'}%` },
+  subiu: { titulo: '🚀 Foguete', criterio: 'Quem mais subiu de RR · zera toda segunda', cor: 0xff8c42, vazio: '*Ninguém subiu de RR ainda esta semana. Bora jogar ranqueada!*',
+    linha: (r) => `**+${r.v - r.semana.base} RR**\n-# ${textoDoRank(r).replace(/^\S+ /, '').replace(/\*\*/g, '')}` },
+  vitorias: { titulo: '🏆 Win Machine', criterio: 'Mais vitórias · últimas 10 ranqueadas', cor: 0xf5c542,
+    linha: (r) => `**${r.desemp.vitorias} ${r.desemp.vitorias === 1 ? 'vitória' : 'vitórias'}**\n-# ${r.desemp.jogos} partidas  ·  ${Math.round((r.desemp.vitorias / r.desemp.jogos) * 100)}% de vitórias` },
+  acs: { titulo: '🩹 Machuca mas Não Mata', criterio: 'Maior ACS (dano e pontos por round) · últimas 10 ranqueadas', cor: 0x4cc9f0,
+    linha: (r) => `**${r.desemp.acs} ACS**\n-# K/D ${r.desemp.kd.toFixed(2)}  ·  HS ${r.desemp.hs ?? '—'}%` },
+};
+export const ORDEM_RANKINGS = ['hs', 'kd', 'subiu', 'vitorias', 'acs'];
+
+const v2 = (cor, itens) => ({ flags: 1 << 15, components: [{ type: 17, accent_color: cor, components: itens }], allowed_mentions: { parse: [] } });
+const sep = (spacing = 2) => ({ type: 14, divider: true, spacing });
+
+// Mensagem de abertura: banner e explicação.
+export function mensagemIntro() {
+  return v2(COR.marca, [
     { type: 12, items: [{ media: { url: BANNERS.ranking } }] },
-    { type: 9, components: [{ type: 10, content: '## 🏆 Top Players\nOs destaques da comunidade nas partidas ranqueadas. Quem está em 1º leva a conquista e a perde se alguém passar à frente.' }], accessory: { type: 11, media: { url: LOGO } } },
-    sep, secao('🎯 Headhunter', `Mais headshots (HS%) · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, hs), ...botoes('hs'),
-    sep, secao('💀 Ceifador', `Melhor K/D · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, kd), ...botoes('kd'),
-    sep, secao('🚀 Foguete', 'Quem mais subiu de RR · zera toda segunda', subiu, '*Ninguém subiu de RR ainda esta semana. Bora jogar ranqueada!*'), ...botoes('subiu'),
-    sep, secao('🏆 Win Machine', 'Mais vitórias · últimas 10 ranqueadas', vitorias), ...botoes('vitorias'),
-    sep, secao('🩹 Machuca mas Não Mata', 'Maior ACS (dano e pontos por round) · últimas 10 ranqueadas', acs), ...botoes('acs'),
-    { type: 14, divider: true, spacing: 1 },
-    { type: 10, content: `-# Atualizado <t:${Math.floor(agora / 1000)}:R> · Quer aparecer? Faça o cadastro e vincule o seu Valorant.` },
+    { type: 9, components: [{ type: 10, content: '## 🏆 Top Players\nOs destaques da comunidade nas partidas ranqueadas.' }], accessory: { type: 11, media: { url: LOGO } } },
+    sep(),
+    { type: 10, content: '### Como funciona\n**1.** Cada ranking abaixo tem o seu painel e se atualiza sozinho.\n**2.** Quem está em **1º** leva a conquista (cargo) do ranking e a perde se alguém passar à frente.\n**3.** Clique em **Ver card** para abrir o card do Valorant de qualquer jogador, só para você.' },
+    sep(1),
+    { type: 10, content: '-# Quer aparecer? Faça o cadastro e vincule o seu Valorant. No cadastro você escolhe se participa dos rankings.' },
     { type: 1, components: [{ type: 2, style: 2, custom_id: 'cad:abrir', label: 'Entrar nos rankings', emoji: { name: '📝' } }] },
-  ];
-  return { flags: 1 << 15, components: [{ type: 17, accent_color: COR.marca, components: itens }], allowed_mentions: { parse: [] } };
+  ]);
+}
+
+// Uma mensagem por ranking, com um botão "Ver card" ao lado de cada jogador.
+export function mensagemCategoria(cat, lista, agora = Date.now()) {
+  const def = RANKINGS[cat];
+  const topo = classificar(lista)[cat].slice(0, TOPO_PAINEL);
+  const itens = [{ type: 10, content: `## ${def.titulo}\n-# ${def.criterio}` }, sep()];
+  if (!topo.length) itens.push({ type: 10, content: def.vazio ?? SEM_DADOS });
+  for (const [n, r] of topo.entries()) {
+    itens.push({
+      type: 9, components: [{ type: 10, content: `${pos(n)} <@${r.discord}> · ${def.linha(r)}` }],
+      accessory: { type: 2, style: 2, custom_id: `rk:ver:${r.discord}`, label: 'Ver card', emoji: { name: '🔎' } },
+    });
+  }
+  itens.push(sep(1), { type: 10, content: `-# Atualizado <t:${Math.floor(agora / 1000)}:R>` });
+  return v2(def.cor, itens);
 }
