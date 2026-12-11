@@ -62,36 +62,33 @@ export function classificar(lista) {
       .sort((a, b) => b.desemp.vitorias - a.desemp.vitorias || (b.desemp.vitorias / b.desemp.jogos) - (a.desemp.vitorias / a.desemp.jogos)),
   };
 }
-const TOPO_PAINEL = 10; // cada ranking tem a sua mensagem: 10 linhas × 3 componentes cabem nos 40 do Discord
+const TOPO_PAINEL = 5; // painel curto: pouca rolagem
 
-// Cada ranking: título, critério, cor do cartão e como mostrar uma linha.
+// Cada ranking: título, critério, cor do cartão e como mostrar uma linha (uma só linha por jogador).
+const sem = (r) => textoDoRank(r).replace(/^\S+ /, '').replace(/\*\*/g, '');
 export const RANKINGS = {
   hs: { titulo: '🎯 Headhunter', criterio: `Mais headshots (HS%) · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, cor: 0xff4655,
-    linha: (r) => `**${r.desemp.hs}% HS**\n-# K/D ${r.desemp.kd.toFixed(2)}  ·  ACS ${r.desemp.acs ?? '—'}` },
+    linha: (r) => `**${r.desemp.hs}% HS** · K/D ${r.desemp.kd.toFixed(2)} · ACS ${r.desemp.acs ?? '—'}` },
   kd: { titulo: '💀 Ceifador', criterio: `Melhor K/D · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, cor: 0x9b59b6,
-    linha: (r) => `**${r.desemp.kd.toFixed(2)} K/D**\n-# ${r.desemp.jogos} partidas  ·  ACS ${r.desemp.acs ?? '—'}  ·  HS ${r.desemp.hs ?? '—'}%` },
+    linha: (r) => `**${r.desemp.kd.toFixed(2)} K/D** · ACS ${r.desemp.acs ?? '—'} · HS ${r.desemp.hs ?? '—'}%` },
   subiu: { titulo: '🚀 Foguete', criterio: 'Quem mais subiu de RR · zera toda segunda', cor: 0xff8c42, vazio: '*Ninguém subiu de RR ainda esta semana. Bora jogar ranqueada!*',
-    linha: (r) => `**+${r.v - r.semana.base} RR**\n-# ${textoDoRank(r).replace(/^\S+ /, '').replace(/\*\*/g, '')}` },
+    linha: (r) => `**+${r.v - r.semana.base} RR** · ${sem(r)}` },
   vitorias: { titulo: '🏆 Win Machine', criterio: 'Mais vitórias · últimas 10 ranqueadas', cor: 0xf5c542,
-    linha: (r) => `**${r.desemp.vitorias} ${r.desemp.vitorias === 1 ? 'vitória' : 'vitórias'}**\n-# ${r.desemp.jogos} partidas  ·  ${Math.round((r.desemp.vitorias / r.desemp.jogos) * 100)}% de vitórias` },
+    linha: (r) => `**${r.desemp.vitorias} ${r.desemp.vitorias === 1 ? 'vitória' : 'vitórias'}** · ${Math.round((r.desemp.vitorias / r.desemp.jogos) * 100)}% de ${r.desemp.jogos}` },
   acs: { titulo: '🩹 Machuca mas Não Mata', criterio: 'Maior ACS (dano e pontos por round) · últimas 10 ranqueadas', cor: 0x4cc9f0,
-    linha: (r) => `**${r.desemp.acs} ACS**\n-# K/D ${r.desemp.kd.toFixed(2)}  ·  HS ${r.desemp.hs ?? '—'}%` },
+    linha: (r) => `**${r.desemp.acs} ACS** · K/D ${r.desemp.kd.toFixed(2)} · HS ${r.desemp.hs ?? '—'}%` },
 };
 export const ORDEM_RANKINGS = ['hs', 'kd', 'subiu', 'vitorias', 'acs'];
 
 const v2 = (cor, itens) => ({ flags: 1 << 15, components: [{ type: 17, accent_color: cor, components: itens }], allowed_mentions: { parse: [] } });
 const sep = (spacing = 2) => ({ type: 14, divider: true, spacing });
 
-// Mensagem de abertura: banner e explicação.
+// Mensagem de abertura: banner, título e o botão de cadastro.
 export function mensagemIntro() {
   return v2(COR.marca, [
     { type: 12, items: [{ media: { url: BANNERS.ranking } }] },
-    { type: 9, components: [{ type: 10, content: '## 🏆 Top Players\nOs destaques da comunidade nas partidas ranqueadas.' }], accessory: { type: 11, media: { url: LOGO } } },
-    sep(),
-    { type: 10, content: '### Como funciona\n**1.** Cada ranking abaixo tem o seu painel e se atualiza sozinho.\n**2.** Quem está em **1º** leva a conquista (cargo) do ranking e a perde se alguém passar à frente.\n**3.** Clique em **Ver card** para abrir o card do Valorant de qualquer jogador, só para você.' },
-    sep(1),
-    { type: 10, content: '-# Quer aparecer? Faça o cadastro e vincule o seu Valorant. No cadastro você escolhe se participa dos rankings.' },
-    { type: 1, components: [{ type: 2, style: 2, custom_id: 'cad:abrir', label: 'Entrar nos rankings', emoji: { name: '📝' } }] },
+    { type: 9, components: [{ type: 10, content: '## 🏆 Top Players\nOs destaques da ranqueada. Quem está em 1º leva a conquista.' }],
+      accessory: { type: 2, style: 2, custom_id: 'cad:abrir', label: 'Entrar nos rankings', emoji: { name: '📝' } } },
   ]);
 }
 
@@ -99,7 +96,7 @@ export function mensagemIntro() {
 export function mensagemCategoria(cat, lista, agora = Date.now()) {
   const def = RANKINGS[cat];
   const topo = classificar(lista)[cat].slice(0, TOPO_PAINEL);
-  const itens = [{ type: 10, content: `## ${def.titulo}\n-# ${def.criterio}` }, sep()];
+  const itens = [{ type: 10, content: `## ${def.titulo}\n-# ${def.criterio}` }, sep(1)];
   if (!topo.length) itens.push({ type: 10, content: def.vazio ?? SEM_DADOS });
   for (const [n, r] of topo.entries()) {
     itens.push({
@@ -107,6 +104,7 @@ export function mensagemCategoria(cat, lista, agora = Date.now()) {
       accessory: { type: 2, style: 2, custom_id: `rk:ver:${r.discord}`, label: 'Ver card', emoji: { name: '🔎' } },
     });
   }
-  itens.push(sep(1), { type: 10, content: `-# Atualizado <t:${Math.floor(agora / 1000)}:R>` });
+  // Rodapé longo de propósito: deixa todos os painéis com a mesma largura do cartão de abertura.
+  itens.push(sep(1), { type: 10, content: `-# Atualizado <t:${Math.floor(agora / 1000)}:R> · Só quem está em 1º leva a conquista (cargo) · Clique em Ver card para abrir o card do jogador` });
   return v2(def.cor, itens);
 }
