@@ -7,7 +7,7 @@ const HENRIK = 'https://api.henrikdev.xyz/valorant';
 const DISCORD = 'https://discord.com/api/v10';
 const DIA = 24 * 3600 * 1000;
 const INTERVALO = 30 * 60 * 1000; // de quanto em quanto tempo o elo de cada conta é conferido
-const LOTE = 10; // contas por minuto: cada uma custa até 2 dos 30 pedidos por minuto da chave básica
+const LOTE = 8; // contas por minuto (elo + desempenho ficam abaixo de 30 pedidos/min da chave básica)
 const ESPERA_VINCULO = 60 * 1000;
 const ESPERA_ATUALIZAR = 10 * 60 * 1000;
 
@@ -296,7 +296,7 @@ async function atualizarSemanais(obj) {
     if (agora - estado.em < INTERVALO_RANKING) continue;
     trabalhou = true;
     const todos = await vinculos(obj, guild);
-    const tops = classificar(todos, agora);
+    const tops = classificar(todos);
     const novo = {};
     for (const cat of CATEGORIAS_SEMANAIS) for (let n = 0; n < POSICOES_SEMANAIS; n++) novo[`${cat}${n + 1}`] = tops[cat][n]?.discord ?? null;
     // Confere o que cada pessoa realmente tem no Discord e corrige a diferença. Assim uma falha
@@ -353,7 +353,12 @@ export const criarConquistas = async (obj, guild) => {
 
 // Estatísticas das últimas ranqueadas, para os rankings de desempenho. Poucas contas por minuto.
 const INTERVALO_DESEMPENHO = INTERVALO; // igual ao elo: todos os rankings usam dados com a mesma idade
-const LOTE_DESEMPENHO = LOTE;
+const LOTE_DESEMPENHO = 6;
+const saldoRr10 = (hist) => {
+  const lista = Array.isArray(hist) ? hist : hist?.history;
+  if (!Array.isArray(lista) || !lista.length) return null;
+  return lista.slice(0, 10).reduce((s, x) => s + (x.last_change ?? x.mmr_change_to_last_game ?? 0) + (x.refunded_rr ?? 0), 0);
+};
 async function atualizarDesempenho(obj) {
   const agora = Date.now();
   const contas = [...(await obj.ctx.storage.list({ prefix: 'v:' })).values()]
@@ -362,8 +367,12 @@ async function atualizarDesempenho(obj) {
     const rec = (await obj.ctx.storage.get(`v:${lido.discord}`)) ?? lido;
     try {
       const l = await henrik(obj, `/v4/by-puuid/matches/${rec.region}/pc/${rec.puuid}?mode=competitive&size=10`);
+      const hist = await henrik(obj, `/v2/by-puuid/mmr-history/${rec.region}/pc/${rec.puuid}`).catch(() => null);
       const r = resumoPartidas(l, rec.puuid);
-      rec.desemp = r && { jogos: r.jogos, vitorias: r.vitorias, kd: r.kd, acs: r.acs, hs: r.hs, em: agora };
+      const rr10 = saldoRr10(hist);
+      rec.desemp = r
+        ? { jogos: r.jogos, vitorias: r.vitorias, kd: r.kd, acs: r.acs, hs: r.hs, ...(rr10 != null && { rr10 }), em: agora }
+        : (rr10 != null ? { jogos: 0, vitorias: 0, kd: 0, rr10, em: agora } : null);
       rec.proxDesemp = agora + INTERVALO_DESEMPENHO;
     } catch (e) {
       console.error('desempenho', rec.nome, e.status ?? e.message);
@@ -468,9 +477,16 @@ export const perfil = (obj, { id, texto, livre }) => naFila(obj, async () => {
         else { delete salvo.tier; delete salvo.rr; }
         salvo.elo = descobrirElo(m) ?? salvo.elo;
         registrarPontos(salvo, vAntes, agora);
-        if (recentes) {
-          salvo.desemp = { jogos: recentes.jogos, vitorias: recentes.vitorias, kd: recentes.kd, acs: recentes.acs, hs: recentes.hs, em: agora };
-          salvo.proxDesemp = agora + INTERVALO_DESEMPENHO;
+        if (recentes || rec.discord) {
+          const hist = await henrik(obj, `/v2/by-puuid/mmr-history/${conta.region}/pc/${conta.puuid}`).catch(() => null);
+          const rr10 = saldoRr10(hist);
+          if (recentes) {
+            salvo.desemp = { jogos: recentes.jogos, vitorias: recentes.vitorias, kd: recentes.kd, acs: recentes.acs, hs: recentes.hs, ...(rr10 != null && { rr10 }), em: agora };
+            salvo.proxDesemp = agora + INTERVALO_DESEMPENHO;
+          } else if (rr10 != null) {
+            salvo.desemp = { ...(salvo.desemp ?? { jogos: 0, vitorias: 0, kd: 0 }), rr10, em: agora };
+            salvo.proxDesemp = agora + INTERVALO_DESEMPENHO;
+          }
         }
         salvo.verificado = agora;
         salvo.proximo = agora + INTERVALO;
