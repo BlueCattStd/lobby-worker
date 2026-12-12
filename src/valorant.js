@@ -6,8 +6,8 @@ import { CONQUISTAS, PERMANENTES_DA_CONTA, CARGO_SUBSTITUIDO, POSICOES_SEMANAIS,
 const HENRIK = 'https://api.henrikdev.xyz/valorant';
 const DISCORD = 'https://discord.com/api/v10';
 const DIA = 24 * 3600 * 1000;
-const INTERVALO = 2 * 3600 * 1000; // de quanto em quanto tempo o elo de cada conta é conferido
-const LOTE = 6; // contas por minuto: cada uma custa até 2 dos 30 pedidos por minuto da chave básica
+const INTERVALO = 30 * 60 * 1000; // de quanto em quanto tempo o elo de cada conta é conferido
+const LOTE = 5; // contas por minuto: cada uma custa até 2 dos 30 pedidos por minuto da chave básica
 const ESPERA_VINCULO = 60 * 1000;
 const ESPERA_ATUALIZAR = 10 * 60 * 1000;
 
@@ -180,8 +180,9 @@ export const cron = (obj) => naFila(obj, async () => {
     }
     await obj.ctx.storage.put('backfill:conquistas1', agora);
   }
-  // Os painéis de ranking vêm primeiro: assim sempre sobra orçamento de chamadas para atualizar todos.
-  await atualizarPaineisRanking(obj).catch((e) => console.error('ranking', e.message));
+  // Cada minuto faz um trabalho pesado só: painéis, ou cargos disputados, ou contas. Assim nunca passa do limite de pedidos.
+  if (await atualizarPaineisRanking(obj).catch((e) => { console.error('ranking', e.message); return true; })) return;
+  if (await atualizarSemanais(obj).catch((e) => { console.error('disputadas', e.message); return true; })) return;
   const contas = [...(await obj.ctx.storage.list({ prefix: 'v:' })).values()]
     .filter((r) => (r.proximo ?? 0) <= agora).sort((a, b) => (a.proximo ?? 0) - (b.proximo ?? 0)).slice(0, LOTE);
   for (const rec of contas) {
@@ -200,7 +201,6 @@ export const cron = (obj) => naFila(obj, async () => {
     }
   }
   await atualizarDesempenho(obj).catch((e) => console.error('desempenho', e.message));
-  await atualizarSemanais(obj).catch((e) => console.error('disputadas', e.message));
 });
 
 // ---- Conquistas por cargos ----
@@ -260,10 +260,12 @@ export const registrarLobby = (obj, guild, user, tipo) => naFila(obj, async () =
 // Conquistas disputadas: só o 1º de cada ranking tem o cargo; quem perde a posição perde o cargo.
 async function atualizarSemanais(obj) {
   const agora = Date.now();
+  let trabalhou = false;
   for (const [chave, cfg] of await obj.ctx.storage.list({ prefix: 'conq:' })) {
     const guild = chave.slice('conq:'.length);
     const estado = (await obj.ctx.storage.get(`semanais:${guild}`)) ?? { em: 0, mapa: {}, removidos: [] };
     if (agora - estado.em < INTERVALO_RANKING) continue;
+    trabalhou = true;
     const tops = classificar(await vinculos(obj, guild));
     const novo = {};
     for (const cat of CATEGORIAS_SEMANAIS) for (let n = 0; n < POSICOES_SEMANAIS; n++) novo[`${cat}${n + 1}`] = tops[cat][n]?.discord ?? null;
@@ -301,6 +303,7 @@ async function atualizarSemanais(obj) {
     }
     await obj.ctx.storage.put(`semanais:${guild}`, { em: agora, mapa: novo, removidos: [...removidos], cursor: cursor + 5 });
   }
+  return trabalhou;
 }
 
 export const criarConquistas = async (obj, guild) => {
@@ -311,8 +314,8 @@ export const criarConquistas = async (obj, guild) => {
 };
 
 // Estatísticas das últimas ranqueadas, para os rankings de desempenho. Poucas contas por minuto.
-const INTERVALO_DESEMPENHO = 6 * 3600 * 1000;
-const LOTE_DESEMPENHO = 3;
+const INTERVALO_DESEMPENHO = INTERVALO; // igual ao elo: todos os rankings usam dados com a mesma idade
+const LOTE_DESEMPENHO = LOTE;
 async function atualizarDesempenho(obj) {
   const agora = Date.now();
   const contas = [...(await obj.ctx.storage.list({ prefix: 'v:' })).values()]
@@ -420,7 +423,7 @@ export const perfil = (obj, { id, texto, livre }) => naFila(obj, async () => {
 });
 
 // Ranking: lista os vínculos do servidor. O painel fixo é editado de tempos em tempos pelo cron.
-const INTERVALO_RANKING = 10 * 60 * 1000;
+const INTERVALO_RANKING = 30 * 60 * 1000; // painéis e cargos disputados: de 30 em 30 minutos
 // Quem escolheu não aparecer nos rankings fica de fora (padrão: participa).
 const vinculos = async (obj, guild) => {
   const ocultos = await obj.ctx.storage.list({ prefix: 'rankoculto:' });
@@ -457,8 +460,10 @@ export const painelRanking = async (obj, guild, canal) => {
 
 async function atualizarPaineisRanking(obj) {
   const agora = Date.now();
+  let trabalhou = false;
   for (const [chave, cfg] of await obj.ctx.storage.list({ prefix: 'ranking:' })) {
     if (agora - cfg.em < INTERVALO_RANKING) continue;
+    trabalhou = true;
     const [, guild, tipo = 'elo'] = chave.split(':');
     if (tipo === 'stats') {
       if (!cfg.msgs) { await obj.ctx.storage.delete(chave); continue; } // painel de versão antiga: rode o comando de novo
@@ -479,6 +484,7 @@ async function atualizarPaineisRanking(obj) {
     if (!r?.ok) console.error('ranking atualizar', r?.status);
     await obj.ctx.storage.put(chave, { ...cfg, em: agora });
   }
+  return trabalhou;
 }
 
 // Rotas do painel /admin.
