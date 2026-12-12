@@ -107,6 +107,17 @@ async function ajustarCargos(obj, rec, funcao) {
   return r?.ok ? 'ok' : 'erro';
 }
 
+// Cargos de conquista permanentes que a conta já ganhou; usados para garantir que não se percam.
+async function cargosDaConta(obj, rec) {
+  const cfg = await obj.ctx.storage.get(`conq:${rec.guild}`);
+  if (!cfg) return [];
+  return (rec.conq ?? []).filter((k) => PERMANENTES_DA_CONTA.includes(k)).map((k) => cfg[k]).filter(Boolean);
+}
+export const cargosDeConquista = async (obj, id) => {
+  const rec = await obj.ctx.storage.get(`v:${id}`);
+  return rec ? cargosDaConta(obj, rec) : [];
+};
+
 const apagar = (obj, rec) => obj.ctx.storage.delete([`v:${rec.discord}`, `riot:${rec.puuid}`]);
 
 export const consultar = (obj, id) => obj.ctx.storage.get(`v:${id}`);
@@ -160,12 +171,24 @@ export const desvincular = (obj, id) => naFila(obj, async () => {
 // A cada minuto atualiza algumas contas; cada conta é conferida uma vez por dia.
 export const cron = (obj) => naFila(obj, async () => {
   const agora = Date.now();
+  // Uma vez: reconfere todas as contas já vinculadas, para devolver conquistas que o cadastro apagou.
+  if (!(await obj.ctx.storage.get('backfill:conquistas1'))) {
+    for (const rec of (await obj.ctx.storage.list({ prefix: 'v:' })).values()) {
+      rec.proximo = 0;
+      rec.conq = (rec.conq ?? []).filter((k) => k !== 'promovido');
+      await obj.ctx.storage.put(`v:${rec.discord}`, rec);
+    }
+    await obj.ctx.storage.put('backfill:conquistas1', agora);
+  }
+  // Os painéis de ranking vêm primeiro: assim sempre sobra orçamento de chamadas para atualizar todos.
+  await atualizarPaineisRanking(obj).catch((e) => console.error('ranking', e.message));
   const contas = [...(await obj.ctx.storage.list({ prefix: 'v:' })).values()]
     .filter((r) => (r.proximo ?? 0) <= agora).sort((a, b) => (a.proximo ?? 0) - (b.proximo ?? 0)).slice(0, LOTE);
   for (const rec of contas) {
     try {
       await atualizarRegistro(obj, rec);
-      const r = await ajustarCargos(obj, rec, (cargos) => aplicarValorant(cargos, rec.elo));
+      const garantidos = await cargosDaConta(obj, rec);
+      const r = await ajustarCargos(obj, rec, (cargos) => [...new Set([...aplicarValorant(cargos, rec.elo), ...garantidos])]);
       if (r === 'saiu') await apagar(obj, rec);
       else if (r === 'erro') { rec.proximo = Date.now() + 3600 * 1000; await obj.ctx.storage.put(`v:${rec.discord}`, rec); }
     } catch (e) {
@@ -177,8 +200,7 @@ export const cron = (obj) => naFila(obj, async () => {
     }
   }
   await atualizarDesempenho(obj).catch((e) => console.error('desempenho', e.message));
-  await atualizarSemanais(obj).catch((e) => console.error('semanais', e.message));
-  await atualizarPaineisRanking(obj).catch((e) => console.error('ranking', e.message));
+  await atualizarSemanais(obj).catch((e) => console.error('disputadas', e.message));
 });
 
 // ---- Conquistas por cargos ----
@@ -187,7 +209,13 @@ const cargoDe = (obj, guild, chave) => obj.ctx.storage.get(`conq:${guild}`).then
 // Dá ou tira um cargo. Devolve true se não precisa tentar de novo (inclusive quando a pessoa saiu do servidor).
 async function mexerCargo(obj, guild, user, role, dar) {
   const r = await discord(obj, dar ? 'PUT' : 'DELETE', `/guilds/${guild}/members/${user}/roles/${role}`);
-  if (r?.ok || r?.status === 404) return true;
+  if (r?.ok) return true;
+  if (r?.status === 404) {
+    const j = await r.clone().json().catch(() => ({}));
+    if (j.code !== 10011) return true; // 404 de membro: a pessoa saiu do servidor
+    console.error('conquista cargo: o cargo não existe mais', role);
+    return false;
+  }
   console.error('conquista cargo', r?.status);
   return false;
 }
@@ -202,7 +230,6 @@ async function avaliarPermanentes(obj, rec) {
   const idx = (e) => ELOS.findIndex((x) => x[0] === e);
   const regras = {
     vinculado: true,
-    promovido: idx(rec.eloInicial) >= 0 && idx(rec.elo) > idx(rec.eloInicial),
     elite: idx(rec.elo) >= 7,
     veterano: agora - rec.desde >= 30 * DIA,
   };
@@ -230,7 +257,7 @@ export const registrarLobby = (obj, guild, user, tipo) => naFila(obj, async () =
   await obj.ctx.storage.put(chave, c);
 });
 
-// Cargos semanais: 1º, 2º e 3º de cada ranking. Quem perde a posição perde o cargo.
+// Conquistas disputadas: só o 1º de cada ranking tem o cargo; quem perde a posição perde o cargo.
 async function atualizarSemanais(obj) {
   const agora = Date.now();
   for (const [chave, cfg] of await obj.ctx.storage.list({ prefix: 'conq:' })) {
@@ -436,14 +463,15 @@ async function atualizarPaineisRanking(obj) {
     if (tipo === 'stats') {
       if (!cfg.msgs) { await obj.ctx.storage.delete(chave); continue; } // painel de versão antiga: rode o comando de novo
       const lista = await vinculos(obj, guild);
+      let falhou = false;
       for (const cat of ORDEM_RANKINGS) {
         if (!cfg.msgs[cat]) continue;
         const r = await discord(obj, 'PATCH', `/channels/${cfg.canal}/messages/${cfg.msgs[cat]}`, mensagemCategoria(cat, lista, agora));
         if (r?.status === 404) delete cfg.msgs[cat];
-        else if (!r?.ok) console.error('ranking atualizar', cat, r?.status);
+        else if (!r?.ok) { falhou = true; console.error('ranking atualizar', cat, r?.status); }
       }
       if (!ORDEM_RANKINGS.some((c) => cfg.msgs[c])) { await obj.ctx.storage.delete(chave); continue; }
-      await obj.ctx.storage.put(chave, { ...cfg, em: agora });
+      await obj.ctx.storage.put(chave, { ...cfg, em: falhou ? agora - INTERVALO_RANKING + 60 * 1000 : agora }); // se algo falhou, tenta de novo em 1 min
       continue;
     }
     const r = await discord(obj, 'PATCH', `/channels/${cfg.canal}/messages/${cfg.msg}`, mensagemRanking(await vinculos(obj, guild), agora));

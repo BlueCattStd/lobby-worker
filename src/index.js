@@ -162,6 +162,7 @@ export class Lobbies extends DurableObject {
   objeto(nome) { return this.env.LOBBIES.get(this.env.LOBBIES.idFromName(nome)); }
   vincularValorant(d) { return valorant.vincular(this, d); }
   consultarValorant(id) { return valorant.consultar(this, id); }
+  cargosDeConquista(id) { return valorant.cargosDeConquista(this, id); }
   desvincularValorant(id) { return valorant.desvincular(this, id); }
   perfilValorant(d) { return valorant.perfil(this, d); }
   registrarLobby(guild, user, tipo) { return valorant.registrarLobby(this, guild, user, tipo); }
@@ -218,6 +219,8 @@ export class Lobbies extends DurableObject {
     if (respostas.ranking) await conta.definirRanking(user, respostas.ranking[0] !== 'nao');
     const vinculo = await conta.consultarValorant(user);
     if (vinculo) roles = aplicarValorant(roles, vinculo.elo);
+    // O vínculo pode ter dado conquistas agora; sem isto o PATCH abaixo, feito com a lista antiga, as apagaria.
+    if (vinculo) roles = [...new Set([...roles, ...(await conta.cargosDeConquista(user))])];
     const r = await this.discord('PATCH', `/guilds/${i.guild_id}/members/${user}`, { roles });
     if (!r?.ok) {
       console.error('cadastro', r?.status, await r?.text());
@@ -240,7 +243,6 @@ export class Lobbies extends DurableObject {
     const r = await this.objeto('valorant').criarConquistas(i.guild_id);
     if (!r.ok) return { content: `⚠️ ${r.erro}${r.criados ? ` (criei ${r.criados} antes de parar; rode de novo para continuar)` : ''}` };
     const partes = [r.criados ? `✅ Criei **${r.criados}** cargos de conquista, logo abaixo do Radiante e acima de JOGOS.` : '✅ Todos os cargos de conquista já existem.'];
-    if (r.atualizados) partes.push(`✏️ Atualizei nome, cor e exibição de **${r.atualizados}** cargos.`);
     const base = partes.join('\n');
     return { content: r.aviso ? `${base}\n⚠️ ${r.aviso}` : base };
   }
