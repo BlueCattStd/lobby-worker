@@ -35,14 +35,16 @@ const grupos = (cargoLives) => ({
   ...(cargoLives && { avisos: { label: 'Quer ser avisado das lives?', opcoes: [['lives', 'Sim, me avise', cargoLives, '🔔']] } }),
 });
 
-export function formularioCadastro(cargos, cargoLives, riotAtual = '', participaRanking = true) {
+export function formularioCadastro(cargos, cargoLives, riotAtual = '', participaRanking = true, idadeSalva = null) {
   // Quem já tem algum cargo do formulário já preencheu o cadastro.
-  const cadastrado = Object.values(GRUPOS).some((g) => g.opcoes.some(([, , cargo]) => cargos.includes(cargo)));
+  const cadastrado = idadeSalva != null || Object.values(GRUPOS).some((g) => g.opcoes.some(([, , cargo]) => cargos.includes(cargo)));
   const campo = ([chave, g]) => {
     const multi = !g.obrigatorio;
     const options = g.opcoes.map(([value, label, cargo, emoji]) => ({
       label, value, ...(emoji && { emoji: { name: emoji } }),
-      default: cargo ? cargos.includes(cargo) : cadastrado && !cargos.includes(g.opcoes[0][2]),
+      default: cargo
+        ? cargos.includes(cargo)
+        : chave === 'idade' && (idadeSalva === 'nao' || (idadeSalva == null && cadastrado && !cargos.includes(g.opcoes[0][2]))),
     }));
     // Escolha única aceita só um padrão (quem tinha os dois cargos escolhe de novo).
     if (!multi && options.filter((o) => o.default).length > 1) options.forEach((o) => { o.default = false; });

@@ -4,22 +4,11 @@ import { admin } from './admin.js';
 import { ticket, CARGO_MULHER } from './ticket.js';
 import * as lives from './lives.js';
 import * as valorant from './valorant.js';
-import { aplicarValorant, nomeDoElo } from './elos.js';
+import { ELOS_POR_CHAVE as ELOS, aplicarValorant, nomeDoElo, sincronizarCargos, CARGO_VALORANT } from './elos.js';
 import { eloDe } from './valorant.js';
 import { painelPerfil, formularioPerfil, cartao, cartaoV2 } from './perfil.js';
 import { COR, RODAPE, ORDEM_ELOS, iconeDoElo, avatarUrl, barraDeVagas, painelV2, BANNERS } from './visual.js';
 
-const ELOS = {
-  ferro: ['Ferro', '🌑', '1578616549277966436'],
-  bronze: ['Bronze', '🥉', '1578616814710030377'],
-  prata: ['Prata', '🥈', '1578617085771120700'],
-  ouro: ['Ouro', '🥇', '1578617256882208879'],
-  platina: ['Platina', '💠', '1578617341451829298'],
-  diamante: ['Diamante', '💎', '1578618079582359562'],
-  ascendente: ['Ascendente', '❇️', '1578618240186449982'],
-  imortal: ['Imortal', '♦️', '1578824162347061308'],
-  radiante: ['Radiante', '🌟', '1578824449833177099'],
-};
 const DURACAO = 30 * 60 * 1000;
 const ESPERA = 5 * 60 * 1000; // intervalo entre marcações da mesma pessoa
 const GERENCIAR_MENSAGENS = 1n << 13n;
@@ -58,8 +47,6 @@ function formulario() {
 
 // Anúncio do lobby no formato de cartão. marcar: texto com as menções dos elos (só na publicação inicial).
 // Cargo geral do Valorant: também é marcado, para chamar quem ainda não tem cargo de elo.
-const CARGO_VALORANT = '1577861665129766912';
-
 const MODOS = {
   competitivo: '🏆 Competitivo', semclassificacao: '🎯 Sem Classificação', frenetico: '⚡ Frenético',
 };
@@ -179,9 +166,6 @@ export class Lobbies extends DurableObject {
     const db = this.ctx.storage;
     const user = i.member?.user?.id ?? i.user?.id;
     const aviso = (content) => ({ content, components: [] });
-    const agora = Date.now();
-    if (agora - ((await db.get(`pcd:${user}`)) ?? 0) < 15000) return aviso('Calma! Espere alguns segundos para pesquisar de novo.');
-    await db.put(`pcd:${user}`, agora);
     let id, texto, efemero = true;
     if (i.type === 5) {
       const v = Object.fromEntries((i.data.components ?? []).map(({ component: c }) => [c.custom_id, c.values ?? c.value]));
@@ -197,6 +181,9 @@ export class Lobbies extends DurableObject {
       if (i.type === 2) id = user;
       else return aviso('Escolha um jogador do servidor ou digite um Riot ID (Nome#TAG).');
     }
+    const agora = Date.now();
+    if (agora - ((await db.get(`pcd:${user}`)) ?? 0) < 15000) return aviso('Calma! Espere alguns segundos para pesquisar de novo.');
+    await db.put(`pcd:${user}`, agora);
     const livre = (await db.get('perfil:livre')) ?? true;
     const r = await this.objeto('valorant').perfilValorant({ id: id || undefined, texto: id ? undefined : texto, livre });
     if (!r?.ok) return aviso(r?.erro ?? 'Não consegui buscar esse perfil agora.');
@@ -207,23 +194,31 @@ export class Lobbies extends DurableObject {
   async cadastro(i) {
     const user = i.member.user.id;
     const respostas = Object.fromEntries(i.data.components.map(({ component: c }) => [c.custom_id, c.values ?? c.value]));
+    if (respostas.idade?.[0]) await this.ctx.storage.put(`cad:${user}`, { idade: respostas.idade[0] });
     const conta = this.objeto('valorant');
-    let roles = calcularCargos(i.member.roles, respostas, await this.objeto('lives').cargoLives());
+    const antes = await conta.consultarValorant(user);
     const texto = String(respostas.riot ?? '').trim();
     let aviso = '';
+    let desvinculou = false;
     if (texto) {
       const usuario = i.member.nick || i.member.user.global_name || i.member.user.username;
       const r = await conta.vincularValorant({ discord: user, guild: i.guild_id, usuario, texto });
       if (!r.ok) aviso = `\n⚠️ Não vinculei o Valorant: ${r.erro}`;
+    } else if (antes) {
+      const r = await conta.desvincularValorant(user);
+      if (r.vinculado && !r.ok) aviso = '\n⚠️ Não consegui desvincular o Valorant agora. Tente pelo botão Desvincular Valorant.';
+      else if (r.ok) desvinculou = true;
     }
     if (respostas.ranking) await conta.definirRanking(user, respostas.ranking[0] !== 'nao');
+    const g = await this.discord('GET', `/guilds/${i.guild_id}/members/${user}`);
+    const atuais = g?.ok ? (await g.json()).roles : i.member.roles;
+    let roles = calcularCargos(atuais, respostas, await this.objeto('lives').cargoLives());
     const vinculo = await conta.consultarValorant(user);
     if (vinculo) roles = aplicarValorant(roles, vinculo.elo);
-    // O vínculo pode ter dado conquistas agora; sem isto o PATCH abaixo, feito com a lista antiga, as apagaria.
+    // O vínculo pode ter dado conquistas agora; sincronizamos só a diferença para não apagar outros cargos.
     if (vinculo) roles = [...new Set([...roles, ...(await conta.cargosDeConquista(user))])];
-    const r = await this.discord('PATCH', `/guilds/${i.guild_id}/members/${user}`, { roles });
-    if (!r?.ok) {
-      console.error('cadastro', r?.status, await r?.text());
+    const res = await sincronizarCargos((m, c, b) => this.discord(m, c, b), i.guild_id, user, atuais, roles);
+    if (res === 'erro') {
       return { embeds: [{ color: COR.aviso, title: '⚠️ Não consegui atualizar seus cargos', description: 'Um administrador precisa conferir a permissão e a posição do cargo do bot.', footer: { text: RODAPE } }] };
     }
     const elo = vinculo && nomeDoElo(vinculo.elo);
@@ -233,6 +228,8 @@ export class Lobbies extends DurableObject {
       if (respostas.ranking) embed.fields.push({ name: 'Rankings', value: respostas.ranking[0] === 'nao' ? '🙈 Você não aparece nos rankings.' : '🏆 Você aparece nos rankings da comunidade.' });
       const icone = iconeDoElo(vinculo.elo);
       if (icone) embed.thumbnail = { url: icone };
+    } else if (desvinculou) {
+      embed.fields = [{ name: 'Valorant', value: 'Conta desvinculada e cargo de elo removido.' }];
     }
     if (aviso) embed.fields = [...(embed.fields ?? []), { name: '⚠️ Atenção', value: aviso.replace(/^\n⚠️ /, '') }];
     return { embeds: [embed] };
@@ -294,12 +291,12 @@ export class Lobbies extends DurableObject {
       if (!(BigInt(i.member.permissions) & ADMINISTRADOR)) return { resposta: privado('Só administradores podem criar o painel.') };
       const canal = i.data.options[0].value;
       const r = await this.objeto('valorant').painelRankingValorant(i.guild_id, canal, 'stats');
-      return { resposta: privado(r.ok ? `Ranking publicado em <#${canal}>. Ele se atualiza sozinho a cada 10 minutos.` : 'Não consegui publicar nesse canal. Confira as permissões do bot.') };
+      return { resposta: privado(r.ok ? `Ranking publicado em <#${canal}>. Ele se atualiza sozinho a cada 30 minutos.` : 'Não consegui publicar nesse canal. Confira as permissões do bot.') };
     }
     if (i.type === 3 && id === 'pf:abrir') return { resposta: formularioPerfil((await db.get('perfil:livre')) ?? true) };
     if (i.type === 3 && id === 'cad:abrir') {
-      const [cargoDasLives, vinculo, participa] = await Promise.all([cargoLives(), this.objeto('valorant').consultarValorant(user), this.objeto('valorant').participaRanking(user)]);
-      return { resposta: formularioCadastro(cargos, cargoDasLives, vinculo ? `${vinculo.nome}#${vinculo.tag}` : '', participa) };
+      const [cargoDasLives, vinculo, participa, cad] = await Promise.all([cargoLives(), this.objeto('valorant').consultarValorant(user), this.objeto('valorant').participaRanking(user), db.get(`cad:${user}`)]);
+      return { resposta: formularioCadastro(cargos, cargoDasLives, vinculo ? `${vinculo.nome}#${vinculo.tag}` : '', participa, cad?.idade ?? null) };
     }
 
     if (i.type === 3 && id.startsWith('tk:')) return { resposta: await ticket(this, i) };

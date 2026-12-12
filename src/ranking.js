@@ -50,16 +50,22 @@ const SEM_DADOS = '*Ainda sem dados. Os números aparecem conforme o bot confere
 
 const MIN_JOGOS = 5; // menos que isso distorce médias
 
+// Semanas contadas de segunda a segunda, à meia-noite de Brasília.
+export const semanaDe = (t) => Math.floor((t - (4 * 24 + 3) * 3600 * 1000) / (7 * 24 * 3600 * 1000));
+
 // Posições dos três rankings (registros já ordenados). Usado pelo painel e pelos cargos semanais.
-export function classificar(lista) {
+export function classificar(lista, agora = Date.now()) {
+  const sem = semanaDe(agora);
   const comDesemp = lista.filter((r) => r.desemp?.jogos >= MIN_JOGOS);
+  const porId = (a, b) => String(a.discord).localeCompare(String(b.discord));
   return {
-    kd: [...comDesemp].sort((a, b) => b.desemp.kd - a.desemp.kd),
-    hs: comDesemp.filter((r) => r.desemp.hs != null).sort((a, b) => b.desemp.hs - a.desemp.hs),
-    acs: comDesemp.filter((r) => r.desemp.acs != null).sort((a, b) => b.desemp.acs - a.desemp.acs),
-    subiu: lista.filter((r) => r.v != null && r.semana && r.v - r.semana.base > 0).sort((a, b) => (b.v - b.semana.base) - (a.v - a.semana.base)),
+    kd: [...comDesemp].sort((a, b) => b.desemp.kd - a.desemp.kd || b.desemp.jogos - a.desemp.jogos || (b.desemp.acs ?? 0) - (a.desemp.acs ?? 0) || porId(a, b)),
+    hs: comDesemp.filter((r) => r.desemp.hs != null).sort((a, b) => b.desemp.hs - a.desemp.hs || b.desemp.jogos - a.desemp.jogos || b.desemp.kd - a.desemp.kd || porId(a, b)),
+    acs: comDesemp.filter((r) => r.desemp.acs != null).sort((a, b) => b.desemp.acs - a.desemp.acs || b.desemp.jogos - a.desemp.jogos || b.desemp.kd - a.desemp.kd || porId(a, b)),
+    subiu: lista.filter((r) => r.v != null && r.semana?.id === sem && r.v - r.semana.base > 0)
+      .sort((a, b) => (b.v - b.semana.base) - (a.v - a.semana.base) || b.v - a.v || porId(a, b)),
     vitorias: comDesemp.filter((r) => r.desemp.vitorias > 0)
-      .sort((a, b) => b.desemp.vitorias - a.desemp.vitorias || (b.desemp.vitorias / b.desemp.jogos) - (a.desemp.vitorias / a.desemp.jogos)),
+      .sort((a, b) => b.desemp.vitorias - a.desemp.vitorias || (b.desemp.vitorias / b.desemp.jogos) - (a.desemp.vitorias / a.desemp.jogos) || b.desemp.kd - a.desemp.kd || porId(a, b)),
   };
 }
 const TOPO_PAINEL = 5; // painel curto: pouca rolagem
@@ -95,7 +101,7 @@ export function mensagemIntro() {
 // Uma mensagem por ranking, com um botão "Ver card" ao lado de cada jogador.
 export function mensagemCategoria(cat, lista, agora = Date.now()) {
   const def = RANKINGS[cat];
-  const topo = classificar(lista)[cat].slice(0, TOPO_PAINEL);
+  const topo = classificar(lista, agora)[cat].slice(0, TOPO_PAINEL);
   const itens = [{ type: 10, content: `## ${def.titulo}\n-# ${def.criterio}` }, sep(1)];
   if (!topo.length) itens.push({ type: 10, content: def.vazio ?? SEM_DADOS });
   for (const [n, r] of topo.entries()) {

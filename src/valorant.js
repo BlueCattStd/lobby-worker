@@ -1,13 +1,13 @@
 // Vínculo com o Valorant: lê o rank pela API da HenrikDev e mantém os cargos de elo.
-import { ELOS, aplicarValorant, removerValorant } from './elos.js';
-import { mensagemRanking, mensagemIntro, mensagemCategoria, ORDEM_RANKINGS, classificar } from './ranking.js';
+import { ELOS, aplicarValorant, removerValorant, sincronizarCargos } from './elos.js';
+import { mensagemRanking, mensagemIntro, mensagemCategoria, ORDEM_RANKINGS, classificar, semanaDe } from './ranking.js';
 import { CONQUISTAS, PERMANENTES_DA_CONTA, CARGO_SUBSTITUIDO, POSICOES_SEMANAIS, SEMANAIS_TODOS, CATEGORIAS_SEMANAIS, CHAVES_PRIMEIRO, criarCargos } from './conquistas.js';
 
 const HENRIK = 'https://api.henrikdev.xyz/valorant';
 const DISCORD = 'https://discord.com/api/v10';
 const DIA = 24 * 3600 * 1000;
 const INTERVALO = 30 * 60 * 1000; // de quanto em quanto tempo o elo de cada conta é conferido
-const LOTE = 5; // contas por minuto: cada uma custa até 2 dos 30 pedidos por minuto da chave básica
+const LOTE = 10; // contas por minuto: cada uma custa até 2 dos 30 pedidos por minuto da chave básica
 const ESPERA_VINCULO = 60 * 1000;
 const ESPERA_ATUALIZAR = 10 * 60 * 1000;
 
@@ -72,22 +72,29 @@ const consultarElo = async (obj, rec) => {
   return descobrirElo(m);
 };
 
-// Semanas contadas de segunda a segunda, à meia-noite de Brasília.
-const semanaDe = (t) => Math.floor((t - (4 * 24 + 3) * 3600 * 1000) / (7 * 24 * 3600 * 1000));
-const pontosDe = (rec) => (rec.tier >= 3 ? (rec.tier - 3) * 100 + (rec.rr ?? 0) : null);
+// Para Imortal+ (tier >= 24), o RR já é contínuo entre divisões e Radiante.
+const pontosDe = (rec) => (rec.tier >= 3 ? (Math.min(rec.tier, 24) - 3) * 100 + (rec.rr ?? 0) : null);
+
+function registrarPontos(rec, vAntes, agora) {
+  const v = pontosDe(rec);
+  if (v == null) {
+    delete rec.v;
+    delete rec.semana;
+    return;
+  }
+  const sem = semanaDe(agora);
+  if (rec.semana?.id !== sem) rec.semana = { id: sem, base: vAntes ?? v };
+  rec.v = v;
+}
 
 async function atualizarRegistro(obj, rec) {
   const antes = rec.elo;
   const vAntes = rec.v;
+  const agora = Date.now();
   rec.elo = (await consultarElo(obj, rec)) ?? rec.elo;
-  const v = pontosDe(rec);
-  if (v != null) {
-    const sem = semanaDe(Date.now());
-    if (rec.semana?.id !== sem) rec.semana = { id: sem, base: vAntes ?? v };
-    rec.v = v;
-  }
+  registrarPontos(rec, vAntes, agora);
   if (rec.elo !== antes) console.log('valorant elo mudou', rec.nome, antes, '->', rec.elo);
-  rec.verificado = Date.now();
+  rec.verificado = agora;
   rec.proximo = rec.verificado + INTERVALO;
   rec.falhas = 0;
   await avaliarPermanentes(obj, rec).catch((e) => console.error('conquistas', e.message));
@@ -100,11 +107,7 @@ async function ajustarCargos(obj, rec, funcao) {
   if (g?.status === 404) return 'saiu';
   if (!g?.ok) return 'erro';
   const { roles } = await g.json();
-  const novos = funcao(roles);
-  if (novos.length === roles.length && novos.every((c) => roles.includes(c))) return 'igual';
-  const r = await discord(obj, 'PATCH', `/guilds/${rec.guild}/members/${rec.discord}`, { roles: novos });
-  if (!r?.ok) console.error('valorant cargos', r?.status);
-  return r?.ok ? 'ok' : 'erro';
+  return sincronizarCargos((m, c, b) => discord(obj, m, c, b), rec.guild, rec.discord, roles, funcao(roles));
 }
 
 // Cargos de conquista permanentes que a conta já ganhou; usados para garantir que não se percam.
@@ -131,8 +134,12 @@ export const vincular = (obj, { discord: id, guild, usuario, texto }) => naFila(
   const mesma = atual && atual.nome.toLowerCase() === riot.nome.toLowerCase() && atual.tag.toLowerCase() === riot.tag.toLowerCase();
 
   if (mesma) {
+    let mudouUsuario = false;
+    if (usuario && atual.usuario !== usuario) { atual.usuario = usuario; mudouUsuario = true; }
     if (agora - (atual.verificado ?? 0) >= ESPERA_ATUALIZAR) {
       try { await atualizarRegistro(obj, atual); } catch (e) { console.error('valorant', e.message); return { ok: false, erro: mensagemErro(e) }; }
+    } else if (mudouUsuario) {
+      await db.put(`v:${id}`, atual);
     }
     return { ok: true, elo: atual.elo, nome: atual.nome, tag: atual.tag };
   }
@@ -143,16 +150,31 @@ export const vincular = (obj, { discord: id, guild, usuario, texto }) => naFila(
     const c = await henrik(obj, `/v2/account/${encodeURIComponent(riot.nome)}/${encodeURIComponent(riot.tag)}`);
     const dono = await db.get(`riot:${c.puuid}`);
     if (dono && dono !== id) return { ok: false, erro: 'Essa conta já está vinculada a outra pessoa. Se for sua, chame a moderação.' };
-    const rec = { discord: id, guild, usuario, nome: c.name, tag: c.tag, puuid: c.puuid, region: c.region, elo: null, falhas: 0 };
-    rec.elo = await consultarElo(obj, rec);
+    const mesmaConta = atual?.puuid === c.puuid;
+    const rec = {
+      ...(mesmaConta ? atual : {}),
+      discord: id, guild, usuario, nome: c.name, tag: c.tag, puuid: c.puuid, region: c.region,
+      elo: mesmaConta ? atual.elo : null, falhas: 0,
+    };
+    if (!mesmaConta && atual) {
+      if (atual.desde) rec.desde = atual.desde;
+      if (atual.conq) rec.conq = atual.conq.filter((k) => k !== 'elite');
+    }
+    const vAntes = mesmaConta ? atual.v : undefined;
+    rec.elo = (await consultarElo(obj, rec)) ?? rec.elo;
+    registrarPontos(rec, vAntes, agora);
     rec.verificado = agora;
     rec.proximo = agora + INTERVALO;
-    if (atual) await db.delete(`riot:${atual.puuid}`);
-    if (atual?.conq) rec.conq = atual.conq;
+    if (atual && !mesmaConta) await db.delete(`riot:${atual.puuid}`);
     await avaliarPermanentes(obj, rec).catch((e) => console.error('conquistas', e.message));
+    if (!mesmaConta && atual?.conq?.includes('elite') && !rec.conq?.includes('elite')) {
+      const cfg = await db.get(`conq:${guild}`);
+      if (cfg?.elite) await mexerCargo(obj, guild, id, cfg.elite, false);
+    }
     await db.put({ [`v:${id}`]: rec, [`riot:${rec.puuid}`]: id });
     return { ok: true, elo: rec.elo, nome: rec.nome, tag: rec.tag };
   } catch (e) {
+    if (e.status !== 429) await db.delete(`espera:${id}`);
     console.error('valorant', e.message);
     return { ok: false, erro: mensagemErro(e) };
   }
@@ -181,8 +203,8 @@ export const cron = (obj) => naFila(obj, async () => {
     await obj.ctx.storage.put('backfill:conquistas1', agora);
   }
   // Cada minuto faz um trabalho pesado só: painéis, ou cargos disputados, ou contas. Assim nunca passa do limite de pedidos.
-  if (await atualizarPaineisRanking(obj).catch((e) => { console.error('ranking', e.message); return true; })) return;
-  if (await atualizarSemanais(obj).catch((e) => { console.error('disputadas', e.message); return true; })) return;
+  if (await atualizarPaineisRanking(obj).catch((e) => { console.error('ranking', e.message); return false; })) return;
+  if (await atualizarSemanais(obj).catch((e) => { console.error('disputadas', e.message); return false; })) return;
   const contas = [...(await obj.ctx.storage.list({ prefix: 'v:' })).values()]
     .filter((r) => (r.proximo ?? 0) <= agora).sort((a, b) => (a.proximo ?? 0) - (b.proximo ?? 0)).slice(0, LOTE);
   for (const rec of contas) {
@@ -243,6 +265,13 @@ async function tirarConquistasDaConta(obj, rec) {
   const cfg = await obj.ctx.storage.get(`conq:${rec.guild}`);
   if (!cfg) return;
   for (const chave of PERMANENTES_DA_CONTA) if (cfg[chave]) await mexerCargo(obj, rec.guild, rec.discord, cfg[chave], false);
+  const sem = await obj.ctx.storage.get(`semanais:${rec.guild}`);
+  if (!sem) return;
+  for (const k of SEMANAIS_TODOS) if (sem.mapa?.[k] === rec.discord && cfg[k]) await mexerCargo(obj, rec.guild, rec.discord, cfg[k], false);
+  if (sem.removidos?.includes(rec.discord) && await mexerCargo(obj, rec.guild, rec.discord, CARGO_SUBSTITUIDO, true)) {
+    sem.removidos = sem.removidos.filter((x) => x !== rec.discord);
+    await obj.ctx.storage.put(`semanais:${rec.guild}`, sem);
+  }
 }
 
 // Contagem de lobbies (criou/entrou) para Anfitrião e Parceiro de Squad.
@@ -266,20 +295,28 @@ async function atualizarSemanais(obj) {
     const estado = (await obj.ctx.storage.get(`semanais:${guild}`)) ?? { em: 0, mapa: {}, removidos: [] };
     if (agora - estado.em < INTERVALO_RANKING) continue;
     trabalhou = true;
-    const tops = classificar(await vinculos(obj, guild));
+    const todos = await vinculos(obj, guild);
+    const tops = classificar(todos, agora);
     const novo = {};
     for (const cat of CATEGORIAS_SEMANAIS) for (let n = 0; n < POSICOES_SEMANAIS; n++) novo[`${cat}${n + 1}`] = tops[cat][n]?.discord ?? null;
     // Confere o que cada pessoa realmente tem no Discord e corrige a diferença. Assim uma falha
     // passada (cargo que não saiu) é consertada no ciclo seguinte, sem depender do histórico.
-    const todos = await vinculos(obj, guild);
     const envolvidos = new Set([...Object.values(estado.mapa), ...Object.values(novo)].filter(Boolean));
     // Algumas outras contas por ciclo, em rodízio, para achar sobras antigas.
     const outros = todos.map((r) => r.discord).filter((id) => !envolvidos.has(id));
     const cursor = (estado.cursor ?? 0) % Math.max(outros.length, 1);
     const extras = outros.slice(cursor, cursor + 5);
+    const porId = new Map(todos.map((r) => [r.discord, r]));
+    let saiuAlguem = false;
     for (const quem of [...envolvidos, ...extras]) {
       const desejados = new Set(Object.entries(novo).filter(([, u]) => u === quem).map(([k]) => k));
       const g = await discord(obj, 'GET', `/guilds/${guild}/members/${quem}`);
+      if (g?.status === 404) {
+        const rec = porId.get(quem);
+        if (rec) await apagar(obj, rec);
+        if (Object.values(novo).includes(quem)) saiuAlguem = true;
+        continue;
+      }
       if (!g?.ok) continue;
       const { roles } = await g.json();
       for (const k of SEMANAIS_TODOS) {
@@ -301,7 +338,8 @@ async function atualizarSemanais(obj) {
     for (const quem of [...removidos]) {
       if (!primeiros.has(quem) && await mexerCargo(obj, guild, quem, CARGO_SUBSTITUIDO, true)) removidos.delete(quem);
     }
-    await obj.ctx.storage.put(`semanais:${guild}`, { em: agora, mapa: novo, removidos: [...removidos], cursor: cursor + 5 });
+    const proximoEm = saiuAlguem ? agora - INTERVALO_RANKING + 60 * 1000 : agora;
+    await obj.ctx.storage.put(`semanais:${guild}`, { em: proximoEm, mapa: novo, removidos: [...removidos], cursor: cursor + 5 });
   }
   return trabalhou;
 }
@@ -344,6 +382,9 @@ function resumoPartidas(lista, puuid) {
   for (const p of ordenada) {
     const eu = (p.players?.all_players ?? p.players ?? []).find?.((x) => x.puuid === puuid);
     if (!eu) continue;
+    const rodadasPartida = p.metadata?.rounds_played ?? p.rounds?.length ?? (p.teams ?? []).reduce?.((a, x) => a + (x.rounds?.won ?? 0), 0) ?? 0;
+    const algumVenceu = Array.isArray(p.teams) ? p.teams.some((x) => x.won) : Object.values(p.teams ?? {}).some((x) => x?.has_won);
+    if (!algumVenceu && rodadasPartida <= 3) continue; // ignora remakes
     const st = eu.stats ?? {};
     const time = eu.team_id ?? eu.team;
     const venceu = (p.teams ?? []).find?.((x) => x.team_id === time)?.won ?? p.teams?.[String(time).toLowerCase()]?.has_won;
@@ -353,7 +394,7 @@ function resumoPartidas(lista, puuid) {
     t.abates += st.kills ?? 0; t.mortes += st.deaths ?? 0; t.assist += st.assists ?? 0; t.score += st.score ?? 0;
     t.dano += st.damage?.dealt ?? st.damage_made ?? 0;
     t.cab += st.headshots ?? 0; t.corpo += st.bodyshots ?? 0; t.perna += st.legshots ?? 0;
-    t.rodadas += p.metadata?.rounds_played ?? p.rounds?.length ?? (p.teams ?? []).reduce?.((a, x) => a + (x.rounds?.won ?? 0), 0) ?? 0;
+    t.rodadas += rodadasPartida;
     const ag = eu.agent?.name ?? eu.character;
     if (ag) t.agentes[ag] = (t.agentes[ag] ?? 0) + 1;
   }
@@ -415,6 +456,33 @@ export const perfil = (obj, { id, texto, livre }) => naFila(obj, async () => {
       pico: m?.peak?.tier, recentes, em: agora,
     };
     await db.put(chave, dados);
+    if (rec.discord) {
+      const salvo = await db.get(`v:${rec.discord}`);
+      if (salvo && salvo.puuid === conta.puuid) {
+        const eloAntes = salvo.elo;
+        const vAntes = salvo.v;
+        salvo.nome = conta.name;
+        salvo.tag = conta.tag;
+        salvo.region = conta.region;
+        if (m?.current?.tier?.id >= 3) { salvo.tier = m.current.tier.id; salvo.rr = m.current.rr ?? null; }
+        else { delete salvo.tier; delete salvo.rr; }
+        salvo.elo = descobrirElo(m) ?? salvo.elo;
+        registrarPontos(salvo, vAntes, agora);
+        if (recentes) {
+          salvo.desemp = { jogos: recentes.jogos, vitorias: recentes.vitorias, kd: recentes.kd, acs: recentes.acs, hs: recentes.hs, em: agora };
+          salvo.proxDesemp = agora + INTERVALO_DESEMPENHO;
+        }
+        salvo.verificado = agora;
+        salvo.proximo = agora + INTERVALO;
+        salvo.falhas = 0;
+        await avaliarPermanentes(obj, salvo).catch((e) => console.error('conquistas', e.message));
+        await db.put(`v:${salvo.discord}`, salvo);
+        if (salvo.elo !== eloAntes) {
+          const garantidos = await cargosDaConta(obj, salvo);
+          await ajustarCargos(obj, salvo, (cargos) => [...new Set([...aplicarValorant(cargos, salvo.elo), ...garantidos])]);
+        }
+      }
+    }
     return { ok: true, dados: { ...dados, discord: rec.discord } };
   } catch (e) {
     console.error('valorant perfil', e.message);
@@ -476,7 +544,10 @@ async function atualizarPaineisRanking(obj) {
         else if (!r?.ok) { falhou = true; console.error('ranking atualizar', cat, r?.status); }
       }
       if (!ORDEM_RANKINGS.some((c) => cfg.msgs[c])) { await obj.ctx.storage.delete(chave); continue; }
-      await obj.ctx.storage.put(chave, { ...cfg, em: falhou ? agora - INTERVALO_RANKING + 60 * 1000 : agora }); // se algo falhou, tenta de novo em 1 min
+      const falhas = falhou ? (cfg.falhas ?? 0) + 1 : 0;
+      const proximoEm = !falhou || falhas > 2 ? agora : agora - INTERVALO_RANKING + falhas * 60 * 1000;
+      if (falhou && falhas > 1) trabalhou = false; // evita travar o resto do cron em falhas persistentes
+      await obj.ctx.storage.put(chave, { ...cfg, falhas, em: proximoEm });
       continue;
     }
     const r = await discord(obj, 'PATCH', `/channels/${cfg.canal}/messages/${cfg.msg}`, mensagemRanking(await vinculos(obj, guild), agora));

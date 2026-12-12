@@ -51,6 +51,7 @@ const PLATAFORMAS = {
       const segredo = obj.env.TWITCH_WEBHOOK_SECRET;
       if (!segredo || segredo.length < 10) throw new Error('falta o secret TWITCH_WEBHOOK_SECRET (10 a 100 caracteres)');
       const ids = [];
+      let existentes = null;
       for (const type of ['stream.online', 'stream.offline']) {
         try {
           const { data } = await api(obj, 'TWITCH', `${HELIX}/eventsub/subscriptions`, { method: 'POST', body: JSON.stringify({
@@ -58,7 +59,12 @@ const PLATAFORMAS = {
             transport: { method: 'webhook', callback: `${origem}/webhooks/twitch`, secret: segredo },
           }) });
           ids.push(data[0].id);
-        } catch (e) { if (e.status !== 409) throw e; } // já inscrito
+        } catch (e) {
+          if (e.status !== 409) throw e;
+          existentes ??= (await api(obj, 'TWITCH', `${HELIX}/eventsub/subscriptions?user_id=${s.twitchId}`)).data ?? [];
+          const achada = existentes.find((sub) => sub.type === type && sub.transport?.callback === `${origem}/webhooks/twitch`);
+          if (achada?.id) ids.push(achada.id);
+        }
       }
       return ids;
     },
