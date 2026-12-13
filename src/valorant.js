@@ -202,9 +202,10 @@ export const cron = (obj) => naFila(obj, async () => {
     }
     await obj.ctx.storage.put('backfill:conquistas1', agora);
   }
-  // Cada minuto faz um trabalho pesado só: painéis, ou cargos disputados, ou contas. Assim nunca passa do limite de pedidos.
-  if (await atualizarPaineisRanking(obj).catch((e) => { console.error('ranking', e.message); return false; })) return;
-  if (await atualizarSemanais(obj).catch((e) => { console.error('disputadas', e.message); return false; })) return;
+  // Painéis e cargos disputados usam só a API do Discord e precisam ficar sincronizados no mesmo minuto.
+  const paineisAtualizados = await atualizarPaineisRanking(obj).catch((e) => { console.error('ranking', e.message); return new Set(); });
+  if (await atualizarSemanais(obj, paineisAtualizados).catch((e) => { console.error('disputadas', e.message); return false; })) return;
+  if (paineisAtualizados.size) return;
   const contas = [...(await obj.ctx.storage.list({ prefix: 'v:' })).values()]
     .filter((r) => (r.proximo ?? 0) <= agora).sort((a, b) => (a.proximo ?? 0) - (b.proximo ?? 0)).slice(0, LOTE);
   for (const rec of contas) {
@@ -287,13 +288,13 @@ export const registrarLobby = (obj, guild, user, tipo) => naFila(obj, async () =
 });
 
 // Conquistas disputadas: só o 1º de cada ranking tem o cargo; quem perde a posição perde o cargo.
-async function atualizarSemanais(obj) {
+async function atualizarSemanais(obj, forcar = new Set()) {
   const agora = Date.now();
   let trabalhou = false;
   for (const [chave, cfg] of await obj.ctx.storage.list({ prefix: 'conq:' })) {
     const guild = chave.slice('conq:'.length);
     const estado = (await obj.ctx.storage.get(`semanais:${guild}`)) ?? { em: 0, mapa: {}, removidos: [] };
-    if (agora - estado.em < INTERVALO_RANKING) continue;
+    if (!forcar.has(guild) && agora - estado.em < INTERVALO_RANKING) continue;
     trabalhou = true;
     const todos = await vinculos(obj, guild);
     const tops = classificar(todos);
@@ -544,10 +545,9 @@ export const painelRanking = async (obj, guild, canal) => {
 
 async function atualizarPaineisRanking(obj) {
   const agora = Date.now();
-  let trabalhou = false;
+  const atualizados = new Set();
   for (const [chave, cfg] of await obj.ctx.storage.list({ prefix: 'ranking:' })) {
     if (agora - cfg.em < INTERVALO_RANKING) continue;
-    trabalhou = true;
     const [, guild, tipo = 'elo'] = chave.split(':');
     if (tipo === 'stats') {
       if (!cfg.msgs) { await obj.ctx.storage.delete(chave); continue; } // painel de versão antiga: rode o comando de novo
@@ -562,16 +562,17 @@ async function atualizarPaineisRanking(obj) {
       if (!ORDEM_RANKINGS.some((c) => cfg.msgs[c])) { await obj.ctx.storage.delete(chave); continue; }
       const falhas = falhou ? (cfg.falhas ?? 0) + 1 : 0;
       const proximoEm = !falhou || falhas > 2 ? agora : agora - INTERVALO_RANKING + falhas * 60 * 1000;
-      if (falhou && falhas > 1) trabalhou = false; // evita travar o resto do cron em falhas persistentes
+      if (!falhou || falhas <= 1) atualizados.add(guild); // evita travar o resto do cron em falhas persistentes
       await obj.ctx.storage.put(chave, { ...cfg, falhas, em: proximoEm });
       continue;
     }
+    atualizados.add(guild);
     const r = await discord(obj, 'PATCH', `/channels/${cfg.canal}/messages/${cfg.msg}`, mensagemRanking(await vinculos(obj, guild), agora));
     if (r?.status === 404) { await obj.ctx.storage.delete(chave); continue; }
     if (!r?.ok) console.error('ranking atualizar', r?.status);
     await obj.ctx.storage.put(chave, { ...cfg, em: agora });
   }
-  return trabalhou;
+  return atualizados;
 }
 
 // Rotas do painel /admin.
