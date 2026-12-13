@@ -492,7 +492,7 @@ export default {
             { type: 5, name: 'privado', description: 'Mostrar só para você? (padrão: não)' }] },
         { name: 'ranking', description: 'Mostra os rankings de desempenho da comunidade', contexts: [0],
           options: [
-            { type: 3, name: 'ranking', description: 'Qual ranking mostrar', choices: [['hs', '🎯 Headhunter (HS%)'], ['kd', '💀 Ceifador (K/D)'], ['subiu', '🚀 Foguete (RR nas últimas 10)'], ['vitorias', '🏆 Win Machine (vitórias)'], ['acs', '🩹 Machuca mas Não Mata (ACS)']].map(([value, name]) => ({ name, value })) },
+            { type: 3, name: 'ranking', description: 'Qual ranking mostrar', choices: [['hs', '🎯 卄𝑒𝒶𝒹卄𝓊𝓃𝓉𝑒𝓇 (HS%)'], ['kd', '💀 𝕮𝖊𝖎𝖋𝖆𝖉𝖔𝖗 (K/D)'], ['subiu', '🏔️ 𝑨𝒍𝒑𝒊𝒏𝒊𝒔𝒕𝒂 (RR nas últimas 10)'], ['vitorias', '🏆 𝙒𝙞𝙣 𝙈𝙖𝙘𝙝𝙞𝙣𝙚 (vitórias)'], ['acs', '🎖️ 𝗥𝗼𝘂𝗻𝗱 𝗕𝗿𝗲𝗮𝗸𝗲𝗿 (ACS)']].map(([value, name]) => ({ name, value })) },
             { type: 5, name: 'privado', description: 'Mostrar só para você? (padrão: não)' },
           ] },
         { name: 'conquistas-criar', description: 'Cria os cargos de conquista e os posiciona abaixo dos cargos de elo', default_member_permissions: '8', contexts: [0] },

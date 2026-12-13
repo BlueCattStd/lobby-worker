@@ -3,11 +3,11 @@ import { SEPARADOR_JOGOS } from './elos.js';
 
 // Conquistas disputadas: só o 1º colocado atual tem o cargo; perde quando alguém passa à frente.
 export const SEMANAIS = [
-  { cat: 'hs', nome: '🎯 Headhunter', cor: 0xff4655 },
-  { cat: 'kd', nome: '💀 Ceifador', cor: 0x9b59b6 },
-  { cat: 'subiu', nome: '🚀 Foguete', cor: 0xff8c42 },
-  { cat: 'vitorias', nome: '🏆 Win Machine', cor: 0xf5c542 },
-  { cat: 'acs', nome: '🩹 Machuca mas Não Mata', cor: 0x4cc9f0 },
+  { cat: 'hs', nome: '🎯 卄𝑒𝒶𝒹卄𝓊𝓃𝓉𝑒𝓇', cor: 0xff4655 },
+  { cat: 'kd', nome: '💀 𝕮𝖊𝖎𝖋𝖆𝖉𝖔𝖗', cor: 0x9b59b6 },
+  { cat: 'subiu', nome: '🏔️ 𝑨𝒍𝒑𝒊𝒏𝒊𝒔𝒕𝒂', cor: 0xff8c42 },
+  { cat: 'vitorias', nome: '🏆 𝙒𝙞𝙣 𝙈𝙖𝙘𝙝𝙞𝙣𝙚', cor: 0xf5c542 },
+  { cat: 'acs', nome: '🎖️ 𝗥𝗼𝘂𝗻𝗱 𝗕𝗿𝗲𝗮𝗸𝗲𝗿', cor: 0x4cc9f0 },
 ];
 export const CATEGORIAS_SEMANAIS = SEMANAIS.map((c) => c.cat);
 export const CHAVES_PRIMEIRO = CATEGORIAS_SEMANAIS.map((c) => `${c}1`);

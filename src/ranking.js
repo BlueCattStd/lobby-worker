@@ -73,15 +73,15 @@ const TOPO_PAINEL = 5; // painel curto: pouca rolagem
 // Cada ranking: título, critério, cor do cartão e como mostrar um jogador (duas linhas).
 const sem = (r) => textoDoRank(r).replace(/^\S+ /, '').replace(/\*\*/g, '');
 export const RANKINGS = {
-  hs: { titulo: '🎯 Headhunter', criterio: `Mais headshots (HS%) · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, cor: 0xff4655,
+  hs: { titulo: '🎯 卄𝑒𝒶𝒹卄𝓊𝓃𝓉𝑒𝓇', criterio: `Mais headshots (HS%) · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, cor: 0xff4655,
     linha: (r) => `**${r.desemp.hs}% HS**\n-# K/D ${r.desemp.kd.toFixed(2)}  ·  ACS ${r.desemp.acs ?? '—'}` },
-  kd: { titulo: '💀 Ceifador', criterio: `Melhor K/D · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, cor: 0x9b59b6,
+  kd: { titulo: '💀 𝕮𝖊𝖎𝖋𝖆𝖉𝖔𝖗', criterio: `Melhor K/D · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, cor: 0x9b59b6,
     linha: (r) => `**${r.desemp.kd.toFixed(2)} K/D**\n-# ${r.desemp.jogos} partidas  ·  ACS ${r.desemp.acs ?? '—'}  ·  HS ${r.desemp.hs ?? '—'}%` },
-  subiu: { titulo: '🚀 Foguete', criterio: 'Saldo de RR · últimas 10 ranqueadas', cor: 0xff8c42, vazio: '*Ninguém subiu de RR nas últimas 10 ranqueadas ainda. Bora jogar!*',
+  subiu: { titulo: '🏔️ 𝑨𝒍𝒑𝒊𝒏𝒊𝒔𝒕𝒂', criterio: 'Saldo de RR · últimas 10 ranqueadas', cor: 0xff8c42, vazio: '*Ninguém subiu de RR nas últimas 10 ranqueadas ainda. Bora jogar!*',
     linha: (r) => `**+${r.desemp.rr10} RR**\n-# ${sem(r)}` },
-  vitorias: { titulo: '🏆 Win Machine', criterio: 'Mais vitórias · últimas 10 ranqueadas', cor: 0xf5c542,
+  vitorias: { titulo: '🏆 𝙒𝙞𝙣 𝙈𝙖𝙘𝙝𝙞𝙣𝙚', criterio: 'Mais vitórias · últimas 10 ranqueadas', cor: 0xf5c542,
     linha: (r) => `**${r.desemp.vitorias} ${r.desemp.vitorias === 1 ? 'vitória' : 'vitórias'}**\n-# ${r.desemp.jogos} partidas  ·  ${Math.round((r.desemp.vitorias / r.desemp.jogos) * 100)}% de vitórias` },
-  acs: { titulo: '🩹 Machuca mas Não Mata', criterio: 'Maior ACS (dano e pontos por round) · últimas 10 ranqueadas', cor: 0x4cc9f0,
+  acs: { titulo: '🎖️ 𝗥𝗼𝘂𝗻𝗱 𝗕𝗿𝗲𝗮𝗸𝗲𝗿', criterio: 'Maior ACS (dano e pontos por round) · últimas 10 ranqueadas', cor: 0x4cc9f0,
     linha: (r) => `**${r.desemp.acs} ACS**\n-# K/D ${r.desemp.kd.toFixed(2)}  ·  HS ${r.desemp.hs ?? '—'}%` },
 };
 export const ORDEM_RANKINGS = ['hs', 'kd', 'subiu', 'vitorias', 'acs'];
