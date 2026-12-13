@@ -20,7 +20,10 @@ function naFila(obj, tarefa) {
 
 async function henrik(obj, caminho) {
   if (!obj.env.HENRIK_API_KEY) throw Object.assign(new Error('falta o secret HENRIK_API_KEY'), { status: 500, config: true });
-  const r = await fetch((obj.env.HENRIK_API ?? HENRIK) + caminho, { headers: { authorization: obj.env.HENRIK_API_KEY } });
+  const r = await fetch((obj.env.HENRIK_API ?? HENRIK) + caminho, {
+    headers: { authorization: obj.env.HENRIK_API_KEY },
+    signal: AbortSignal.timeout(10000),
+  });
   if (!r.ok) throw Object.assign(new Error(`HenrikDev ${r.status}`), { status: r.status });
   return (await r.json()).data;
 }
@@ -29,6 +32,7 @@ const discord = (obj, metodo, caminho, corpo) => fetch((obj.env.DISCORD_API ?? D
   method: metodo,
   headers: { authorization: `Bot ${obj.env.DISCORD_TOKEN}`, 'content-type': 'application/json' },
   body: corpo && JSON.stringify(corpo),
+  signal: AbortSignal.timeout(10000),
 }).catch(() => null);
 
 const TIERS = { iron: 'ferro', bronze: 'bronze', silver: 'prata', gold: 'ouro', platinum: 'platina', diamond: 'diamante', ascendant: 'ascendente', immortal: 'imortal', radiant: 'radiante' };
@@ -239,7 +243,7 @@ async function mexerCargo(obj, guild, user, role, dar) {
     console.error('conquista cargo: o cargo não existe mais', role);
     return false;
   }
-  console.error('conquista cargo', r?.status);
+  console.error('conquista cargo', role, r?.status, await r?.text().catch(() => ''));
   return false;
 }
 
@@ -540,8 +544,18 @@ export const painelRanking = async (obj, guild, canal) => {
   let ok = await publicar('intro', mensagemIntro());
   for (const cat of ORDEM_RANKINGS) if (ok) ok = await publicar(cat, mensagemCategoria(cat, lista));
   await obj.ctx.storage.put(chave, { canal, msgs, em: Date.now() });
+  if (ok) await atualizarSemanais(obj, new Set([guild])).catch((e) => console.error('disputadas', e.message));
   return { ok };
 };
+
+async function editarMensagem(obj, canal, msg, corpo) {
+  for (let t = 0; ; t++) {
+    const r = await discord(obj, 'PATCH', `/channels/${canal}/messages/${msg}`, corpo);
+    if (r?.status !== 429 || t >= 2) return r;
+    const { retry_after: espera = 1 } = await r.clone().json().catch(() => ({}));
+    await new Promise((ok) => setTimeout(ok, Math.min(espera, 5) * 1000 + 200));
+  }
+}
 
 async function atualizarPaineisRanking(obj) {
   const agora = Date.now();
@@ -553,11 +567,12 @@ async function atualizarPaineisRanking(obj) {
       if (!cfg.msgs) { await obj.ctx.storage.delete(chave); continue; } // painel de versão antiga: rode o comando de novo
       const lista = await vinculos(obj, guild);
       let falhou = false;
-      for (const cat of ORDEM_RANKINGS) {
+      for (const [idx, cat] of ORDEM_RANKINGS.entries()) {
         if (!cfg.msgs[cat]) continue;
-        const r = await discord(obj, 'PATCH', `/channels/${cfg.canal}/messages/${cfg.msgs[cat]}`, mensagemCategoria(cat, lista, agora));
+        if (idx > 0) await new Promise((ok) => setTimeout(ok, 350));
+        const r = await editarMensagem(obj, cfg.canal, cfg.msgs[cat], mensagemCategoria(cat, lista, agora));
         if (r?.status === 404) delete cfg.msgs[cat];
-        else if (!r?.ok) { falhou = true; console.error('ranking atualizar', cat, r?.status); }
+        else if (!r?.ok) { falhou = true; console.error('ranking atualizar', cat, r?.status, await r?.text().catch(() => '')); }
       }
       if (!ORDEM_RANKINGS.some((c) => cfg.msgs[c])) { await obj.ctx.storage.delete(chave); continue; }
       const falhas = falhou ? (cfg.falhas ?? 0) + 1 : 0;
