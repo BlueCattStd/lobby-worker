@@ -73,7 +73,7 @@ const TOPO_PAINEL = 5; // painel curto: pouca rolagem
 // Cada ranking: título, critério, cor do cartão e como mostrar um jogador (duas linhas).
 const sem = (r) => textoDoRank(r).replace(/^\S+ /, '').replace(/\*\*/g, '');
 export const RANKINGS = {
-  hs: { titulo: '🎯 卄𝑒𝒶𝒹卄𝓊𝓃𝓉𝑒𝓇', criterio: `Mais headshots (HS%) · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, cor: 0xff4655,
+  hs: { titulo: '🎯 卄𝑒𝒶𝒹卄𝓊𝓃𝓉𝑒𝓇', banner: BANNERS.headhunter, criterio: `Mais headshots (HS%) · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, cor: 0xff4655,
     linha: (r) => `**${r.desemp.hs}% HS**\n-# K/D ${r.desemp.kd.toFixed(2)}  ·  ACS ${r.desemp.acs ?? '—'}` },
   kd: { titulo: '💀 𝕮𝖊𝖎𝖋𝖆𝖉𝖔𝖗', criterio: `Melhor K/D · últimas 10 ranqueadas · mínimo de ${MIN_JOGOS} jogos`, cor: 0x9b59b6,
     linha: (r) => `**${r.desemp.kd.toFixed(2)} K/D**\n-# ${r.desemp.jogos} partidas  ·  ACS ${r.desemp.acs ?? '—'}  ·  HS ${r.desemp.hs ?? '—'}%` },
@@ -102,7 +102,10 @@ export function mensagemIntro() {
 export function mensagemCategoria(cat, lista, agora = Date.now()) {
   const def = RANKINGS[cat];
   const topo = classificar(lista)[cat].slice(0, TOPO_PAINEL);
-  const itens = [{ type: 10, content: `## ${def.titulo}\n-# ${def.criterio}` }, sep(1)];
+  const cabecalho = def.banner
+    ? [{ type: 12, items: [{ media: { url: def.banner } }] }, { type: 10, content: `-# ${def.criterio}` }]
+    : [{ type: 10, content: `## ${def.titulo}\n-# ${def.criterio}` }];
+  const itens = [...cabecalho, sep(1)];
   if (!topo.length) itens.push({ type: 10, content: def.vazio ?? SEM_DADOS });
   for (const [n, r] of topo.entries()) {
     itens.push({
