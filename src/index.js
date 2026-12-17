@@ -492,11 +492,11 @@ export default {
             { type: 5, name: 'privado', description: 'Mostrar só para você? (padrão: não)' }] },
         { name: 'ranking', description: 'Mostra os rankings de desempenho da comunidade', contexts: [0],
           options: [
-            { type: 3, name: 'ranking', description: 'Qual ranking mostrar', choices: [['hs', '🎯 卄𝑒𝒶𝒹卄𝓊𝓃𝓉𝑒𝓇 (HS%)'], ['kd', '💀 𝕮𝖊𝖎𝖋𝖆𝖉𝖔𝖗 (K/D)'], ['subiu', '🏔️ 𝑨𝒍𝒑𝒊𝒏𝒊𝒔𝒕𝒂 (RR nas últimas 10)'], ['vitorias', '🏆 𝙒𝙞𝙣 𝙈𝙖𝙘𝙝𝙞𝙣𝙚 (vitórias)'], ['acs', '🎖️ 𝗥𝗼𝘂𝗻𝗱 𝗕𝗿𝗲𝗮𝗸𝗲𝗿 (ACS)']].map(([value, name]) => ({ name, value })) },
+            { type: 3, name: 'ranking', description: 'Qual ranking mostrar', choices: [['hs', '🎯 卄𝑒𝒶𝒹卄𝓊𝓃𝓉𝑒𝓇 (HS%)'], ['kd', '💀 𝕮𝖊𝖎𝖋𝖆𝖉𝖔𝖗 (K/D)'], ['subiu', '🏔️ 𝑨𝒍𝒑𝒊𝒏𝒊𝒔𝒕𝒂 (RR nas últimas 10)'], ['vitorias', '🏆 𝙒𝙞𝙣 𝙈𝙖𝙘𝙝𝙞𝙣𝙚 (vitórias consecutivas)'], ['acs', '🎖️ 𝗥𝗼𝘂𝗻𝗱 𝗕𝗿𝗲𝗮𝗸𝗲𝗿 (ACS)']].map(([value, name]) => ({ name, value })) },
             { type: 5, name: 'privado', description: 'Mostrar só para você? (padrão: não)' },
           ] },
         { name: 'conquistas-criar', description: 'Cria os cargos de conquista e os posiciona abaixo dos cargos de elo', default_member_permissions: '8', contexts: [0] },
-        { name: 'ranking-stats', description: 'Cria o painel de rankings de desempenho (K/D, quem mais subiu, vitórias)', default_member_permissions: '8', contexts: [0],
+        { name: 'ranking-stats', description: 'Cria o painel de rankings de desempenho (K/D, quem mais subiu, vitórias consecutivas)', default_member_permissions: '8', contexts: [0],
           options: [{ type: 7, name: 'canal', description: 'Canal dos rankings', required: true, channel_types: [0, 5] }] },
         { name: 'configurar-log', description: 'Define o canal onde os lobbies encerrados são registrados', default_member_permissions: '8', contexts: [0],
           options: [{ type: 7, name: 'canal', description: 'Canal de log dos lobbies', required: true, channel_types: [0, 5] }] },

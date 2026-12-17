@@ -64,8 +64,8 @@ export function classificar(lista) {
     acs: comDesemp.filter((r) => r.desemp.acs != null).sort((a, b) => b.desemp.acs - a.desemp.acs || b.desemp.jogos - a.desemp.jogos || b.desemp.kd - a.desemp.kd || porId(a, b)),
     subiu: lista.filter((r) => r.desemp?.rr10 > 0)
       .sort((a, b) => b.desemp.rr10 - a.desemp.rr10 || (b.v ?? 0) - (a.v ?? 0) || porId(a, b)),
-    vitorias: comDesemp.filter((r) => r.desemp.vitorias > 0)
-      .sort((a, b) => b.desemp.vitorias - a.desemp.vitorias || (b.desemp.vitorias / b.desemp.jogos) - (a.desemp.vitorias / a.desemp.jogos) || b.desemp.kd - a.desemp.kd || porId(a, b)),
+    vitorias: comDesemp.filter((r) => r.desemp.maiorSequencia > 0)
+      .sort((a, b) => b.desemp.maiorSequencia - a.desemp.maiorSequencia || (b.desemp.vitorias / b.desemp.jogos) - (a.desemp.vitorias / a.desemp.jogos) || b.desemp.kd - a.desemp.kd || porId(a, b)),
   };
 }
 const TOPO_PAINEL = 5; // painel curto: pouca rolagem
@@ -79,8 +79,8 @@ export const RANKINGS = {
     linha: (r) => `**${r.desemp.kd.toFixed(2)} K/D**\n-# ${r.desemp.jogos} partidas  ·  ACS ${r.desemp.acs ?? '—'}  ·  HS ${r.desemp.hs ?? '—'}%` },
   subiu: { titulo: '🏔️ 𝑨𝒍𝒑𝒊𝒏𝒊𝒔𝒕𝒂', banner: BANNERS.alpinista, criterio: 'Saldo de RR · últimas 10 ranqueadas', cor: 0xff8c42, vazio: '*Ninguém subiu de RR nas últimas 10 ranqueadas ainda. Bora jogar!*',
     linha: (r) => `**+${r.desemp.rr10} RR**\n-# ${sem(r)}` },
-  vitorias: { titulo: '🏆 𝙒𝙞𝙣 𝙈𝙖𝙘𝙝𝙞𝙣𝙚', banner: BANNERS.winmachine, criterio: 'Mais vitórias · últimas 10 ranqueadas', cor: 0xf5c542,
-    linha: (r) => `**${r.desemp.vitorias} ${r.desemp.vitorias === 1 ? 'vitória' : 'vitórias'}**\n-# ${r.desemp.jogos} partidas  ·  ${Math.round((r.desemp.vitorias / r.desemp.jogos) * 100)}% de vitórias` },
+  vitorias: { titulo: '🏆 𝙒𝙞𝙣 𝙈𝙖𝙘𝙝𝙞𝙣𝙚', banner: BANNERS.winmachine, criterio: 'Maior sequência de vitórias · últimas 10 ranqueadas · mínimo de 5 jogos', cor: 0xf5c542,
+    linha: (r) => `**${r.desemp.maiorSequencia} ${r.desemp.maiorSequencia === 1 ? 'vitória' : 'vitórias seguidas'}**\n-# ${r.desemp.jogos} partidas  ·  ${Math.round((r.desemp.vitorias / r.desemp.jogos) * 100)}% de vitórias` },
   acs: { titulo: '🎖️ 𝗥𝗼𝘂𝗻𝗱 𝗕𝗿𝗲𝗮𝗸𝗲𝗿', banner: BANNERS.roundbreaker, criterio: 'Maior ACS (dano e pontos por round) · últimas 10 ranqueadas', cor: 0x4cc9f0,
     linha: (r) => `**${r.desemp.acs} ACS**\n-# K/D ${r.desemp.kd.toFixed(2)}  ·  HS ${r.desemp.hs ?? '—'}%` },
 };

@@ -376,7 +376,7 @@ async function atualizarDesempenho(obj) {
       const r = resumoPartidas(l, rec.puuid);
       const rr10 = saldoRr10(hist);
       rec.desemp = r
-        ? { jogos: r.jogos, vitorias: r.vitorias, kd: r.kd, acs: r.acs, hs: r.hs, ...(rr10 != null && { rr10 }), em: agora }
+        ? { jogos: r.jogos, vitorias: r.vitorias, maiorSequencia: r.maiorSequencia, kd: r.kd, acs: r.acs, hs: r.hs, ...(rr10 != null && { rr10 }), em: agora }
         : (rr10 != null ? { jogos: 0, vitorias: 0, kd: 0, rr10, em: agora } : null);
       rec.proxDesemp = agora + INTERVALO_DESEMPENHO;
     } catch (e) {
@@ -391,6 +391,7 @@ async function atualizarDesempenho(obj) {
 // Resume as últimas partidas ranqueadas do jogador. Campos ausentes na resposta só deixam o dado de fora.
 function resumoPartidas(lista, puuid) {
   const t = { jogos: 0, vitorias: 0, abates: 0, mortes: 0, assist: 0, score: 0, rodadas: 0, dano: 0, cab: 0, corpo: 0, perna: 0, forma: [], agentes: {} };
+  let sequencia = 0, maiorSequencia = 0;
   const quando = (p) => Date.parse(p.metadata?.started_at ?? '') || 0;
   const ordenada = [...(Array.isArray(lista) ? lista : [])].sort((a, b) => quando(b) - quando(a)); // mais recente primeiro
   for (const p of ordenada) {
@@ -404,6 +405,8 @@ function resumoPartidas(lista, puuid) {
     const venceu = (p.teams ?? []).find?.((x) => x.team_id === time)?.won ?? p.teams?.[String(time).toLowerCase()]?.has_won;
     t.jogos++;
     if (venceu) t.vitorias++;
+    sequencia = venceu ? sequencia + 1 : 0;
+    maiorSequencia = Math.max(maiorSequencia, sequencia);
     t.forma.push(venceu ? 'V' : 'D');
     t.abates += st.kills ?? 0; t.mortes += st.deaths ?? 0; t.assist += st.assists ?? 0; t.score += st.score ?? 0;
     t.dano += st.damage?.dealt ?? st.damage_made ?? 0;
@@ -418,7 +421,7 @@ function resumoPartidas(lista, puuid) {
   const topo = ranking[0];
   const media = (n) => Math.round((n / t.jogos) * 10) / 10;
   return {
-    jogos: t.jogos, vitorias: t.vitorias, forma: t.forma.join(' '),
+    jogos: t.jogos, vitorias: t.vitorias, maiorSequencia, forma: t.forma.join(' '),
     mediaK: media(t.abates), mediaD: media(t.mortes), mediaA: media(t.assist),
     agentes: ranking.slice(0, 3),
     kd: t.mortes ? t.abates / t.mortes : t.abates,
@@ -486,7 +489,7 @@ export const perfil = (obj, { id, texto, livre }) => naFila(obj, async () => {
           const hist = await henrik(obj, `/v2/by-puuid/mmr-history/${conta.region}/pc/${conta.puuid}`).catch(() => null);
           const rr10 = saldoRr10(hist);
           if (recentes) {
-            salvo.desemp = { jogos: recentes.jogos, vitorias: recentes.vitorias, kd: recentes.kd, acs: recentes.acs, hs: recentes.hs, ...(rr10 != null && { rr10 }), em: agora };
+            salvo.desemp = { jogos: recentes.jogos, vitorias: recentes.vitorias, maiorSequencia: recentes.maiorSequencia, kd: recentes.kd, acs: recentes.acs, hs: recentes.hs, ...(rr10 != null && { rr10 }), em: agora };
             salvo.proxDesemp = agora + INTERVALO_DESEMPENHO;
           } else if (rr10 != null) {
             salvo.desemp = { ...(salvo.desemp ?? { jogos: 0, vitorias: 0, kd: 0 }), rr10, em: agora };
